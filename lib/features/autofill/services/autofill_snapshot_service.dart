@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -65,7 +66,7 @@ class AutofillSnapshotService {
       return;
     }
 
-    final snapshot = _buildSnapshot(service);
+    final snapshot = buildSnapshot(service);
     if (snapshot.entries.isEmpty) {
       await delete();
       return;
@@ -152,7 +153,8 @@ class AutofillSnapshotService {
 
   // ── Pure helpers ───────────────────────────────────────────────────────────
 
-  AutofillSnapshot _buildSnapshot(DatabaseService service) {
+  @visibleForTesting
+  static AutofillSnapshot buildSnapshot(DatabaseService service) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final entries = <AutofillSnapshotEntry>[];
     for (final entry in service.allEntries) {

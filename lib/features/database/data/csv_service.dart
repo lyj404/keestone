@@ -30,6 +30,8 @@ class CsvEntry {
 class _ColumnMapping {
   int title = -1;
   int username = -1;
+  int protonEmail = -1;
+  int protonType = -1;
   int password = -1;
   int url = -1;
   int notes = -1;
@@ -78,9 +80,14 @@ class CsvService {
       String cell(int idx) =>
           idx >= 0 && idx < row.length ? row[idx].trim() : '';
 
+      final username = cell(mapping.username);
       final entry = CsvEntry(
         title: cell(mapping.title),
-        username: cell(mapping.username),
+        username:
+            username.isEmpty &&
+                cell(mapping.protonType).toLowerCase() == 'login'
+            ? cell(mapping.protonEmail)
+            : username,
         password: cell(mapping.password),
         url: cell(mapping.url),
         notes: cell(mapping.notes),
@@ -415,6 +422,17 @@ class CsvService {
   _ColumnMapping _mapColumns(List<String> headers) {
     final m = _ColumnMapping();
     final lowerHeaders = headers.map((h) => h.toLowerCase().trim()).toList();
+    if (lowerHeaders.toSet().containsAll({
+      'type',
+      'name',
+      'autofillurls',
+      'email',
+      'username',
+      'password',
+    })) {
+      m.protonType = lowerHeaders.indexOf('type');
+      m.protonEmail = lowerHeaders.indexOf('email');
+    }
 
     for (int i = 0; i < lowerHeaders.length; i++) {
       final h = lowerHeaders[i];

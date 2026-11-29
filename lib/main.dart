@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/legacy.dart';
@@ -31,6 +32,28 @@ import 'core/theme/theme_seed_icons.dart';
 import 'core/widgets/button_label.dart';
 import 'l10n/app_localizations.dart';
 import 'features/database/providers/database_provider.dart';
+
+Future<void> _logAppVersion() async {
+  final String version;
+  try {
+    final pubspec = await rootBundle.loadString('pubspec.yaml');
+    version =
+        RegExp(
+          r'^version:[ \t]*(\S+)',
+          multiLine: true,
+        ).firstMatch(pubspec)?.group(1) ??
+        'unknown';
+  } catch (_) {
+    log.w(
+      'KeeStone startup version=unknown platform=${Platform.operatingSystem}',
+    );
+    return;
+  }
+  log.i(
+    'KeeStone startup version=$version platform=${Platform.operatingSystem} '
+    'osVersion=${Platform.operatingSystemVersion}',
+  );
+}
 
 void main() {
   // Everything below runs in a guarded zone so uncaught async errors are
@@ -113,6 +136,7 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(log.init);
       CryptoService.initialize();
+      unawaited(_logAppVersion());
     });
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       windowManager.addListener(this);

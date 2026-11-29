@@ -7,6 +7,7 @@ import 'package:kpasslib/kpasslib.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/crypto/crypto_service.dart';
+import '../../../core/crypto/kdbx_fingerprint.dart';
 import 'atomic_file_store.dart';
 import '../../../core/utils/logger.dart';
 import '../../backup/data/backup_service.dart';
@@ -315,15 +316,66 @@ class DatabaseService {
     Uint8List bytes,
     String password, {
     Uint8List? keyData,
+    required String operation,
   }) async {
-    return await Isolate.run(() {
+    final fingerprint = kdbxFingerprint(bytes);
+    final (backend, result) = await Isolate.run<(String, Object)>(() async {
       CryptoService.initialize();
-      final credentials = KdbxCredentials(
-        password: ProtectedData.fromString(password),
-        keyData: keyData,
-      );
-      return KdbxDatabase.fromBytes(data: bytes, credentials: credentials);
+      final backend = Crypto.engine.runtimeType.toString();
+      try {
+        final credentials = KdbxCredentials(
+          password: ProtectedData.fromString(password),
+          keyData: keyData,
+        );
+        final db = await KdbxDatabase.fromBytes(
+          data: bytes,
+          credentials: credentials,
+        );
+        return (backend, db);
+      } catch (error, stackTrace) {
+        return (backend, AsyncError(error, stackTrace));
+      }
     });
+    final details =
+        '[KDBX] operation=$operation backend=$backend '
+        'keyFileProvided=${keyData != null} bytes=${bytes.length} '
+        'sha256=${fingerprint ?? 'unavailable'}';
+    if (result is AsyncError) {
+      final stage = _loadFailureStage(result.error, result.stackTrace);
+      log.w(
+        '$details result=failed stage=$stage error=${result.error.runtimeType}',
+      );
+      Error.throwWithStackTrace(result.error, result.stackTrace);
+    }
+    log.i('$details result=ok');
+    return result as KdbxDatabase;
+  }
+
+  static String _loadFailureStage(Object error, StackTrace stackTrace) {
+    if (error is FileCorruptedError &&
+        error.message == 'File corrupted: header hash mismatch') {
+      return 'header-integrity';
+    }
+    final frames = stackTrace.toString();
+    if (frames.contains('KdbxHeader.fromBytes')) return 'header-read';
+    if (frames.contains('KdbxHeader.computeKeysV4')) return 'key-derivation';
+    if (frames.contains('HmacBlockTransform.decrypt') ||
+        frames.contains('KdbxHeader.readInnerHeader') ||
+        frames.contains('KdbxDatabase._transformData') ||
+        frames.contains('KdbxDatabase._xmlToDB') ||
+        frames.contains('XmlDocument.parse') ||
+        frames.contains('GZipDecoder.decodeBytes')) {
+      return 'payload-read';
+    }
+    if (error is InvalidCredentialsError) {
+      if (frames.contains('KdbxDatabase._loadV4')) {
+        return 'header-authentication';
+      }
+      if (frames.contains('KdbxDatabase._loadV3')) {
+        return 'payload-authentication';
+      }
+    }
+    return 'kdbx-load';
   }
 
   /// Validates serialized KDBX bytes without mutating the active service.
@@ -332,7 +384,12 @@ class DatabaseService {
     String password, {
     Uint8List? keyData,
   }) async {
-    await _loadDatabase(bytes, password, keyData: keyData);
+    await _loadDatabase(
+      bytes,
+      password,
+      keyData: keyData,
+      operation: 'validate',
+    );
   }
 
   Future<KdbxDatabase> openFile(
@@ -368,7 +425,12 @@ class DatabaseService {
       '${canUsePreload ? ' (preloaded)' : ''}',
     );
     try {
-      final db = await _loadDatabase(bytes, password, keyData: keyData);
+      final db = await _loadDatabase(
+        bytes,
+        password,
+        keyData: keyData,
+        operation: canUsePreload ? 'open-preload' : 'open-disk',
+      );
       _checkOpenGeneration(generation);
       _db = db;
     } catch (e, st) {
@@ -475,7 +537,12 @@ class DatabaseService {
     if (pw == null) throw Exception('no_password_cannot_reload');
     final generation = ++_openGeneration;
     final keyDataAtStart = _keyData;
-    final db = await _loadDatabase(bytes, pw, keyData: keyDataAtStart);
+    final db = await _loadDatabase(
+      bytes,
+      pw,
+      keyData: keyDataAtStart,
+      operation: 'reload',
+    );
     _checkOpenGeneration(generation);
     _db = db;
     _password = pw;
@@ -541,8 +608,13 @@ class DatabaseService {
     // again via Uint8List.fromList would double the whole database in memory.
     final saved = await db.save();
     final bytes = saved is Uint8List ? saved : Uint8List.fromList(saved);
-    await validateBytes(bytes, password, keyData: _keyData);
-    await _atomicFileStore.commit(
+    await _loadDatabase(
+      bytes,
+      password,
+      keyData: _keyData,
+      operation: 'save-validate',
+    );
+    final commit = await _atomicFileStore.commit(
       path,
       bytes,
       backup: () async {
@@ -554,6 +626,7 @@ class DatabaseService {
         }
       },
     );
+    await _logSavedFileFingerprint(commit);
     if (_mutationCount == mutationCountAtStart) {
       markClean();
     } else {
@@ -575,8 +648,13 @@ class DatabaseService {
     // committed when serialization fails.
     final bytes = await saveToBytes();
     if (_db == null) return;
-    await validateBytes(bytes, _password!, keyData: _keyData);
-    await _atomicFileStore.commit(
+    await _loadDatabase(
+      bytes,
+      _password!,
+      keyData: _keyData,
+      operation: 'save-as-validate',
+    );
+    final commit = await _atomicFileStore.commit(
       newPath,
       bytes,
       backup: () async {
@@ -588,11 +666,31 @@ class DatabaseService {
         }
       },
     );
+    await _logSavedFileFingerprint(commit);
     _filePath = newPath;
     markClean();
     // The caller checks whether the path actually changed (via a captured
     // previous path) and decides how to handle the session; the service only
     // guarantees the new file is committed and the in-memory path updated.
+  }
+
+  static Future<void> _logSavedFileFingerprint(
+    AtomicCommitResult commit,
+  ) async {
+    const prefix = '[KDBX] operation=save-readback';
+    try {
+      final actual = await readKdbxFingerprint(commit.path);
+      final details =
+          '$prefix sha256=${actual ?? 'unavailable'} '
+          'expectedSha256=${commit.sha256}';
+      if (actual == commit.sha256) {
+        log.i('$details result=match');
+      } else {
+        log.w('$details result=mismatch');
+      }
+    } on FileSystemException catch (error) {
+      log.w('$prefix result=unavailable error=${error.runtimeType}');
+    }
   }
 
   KdbxGroup createGroup(KdbxGroup parent, String name) {
@@ -784,6 +882,7 @@ class DatabaseService {
       remoteBytes,
       _password!,
       keyData: _keyData,
+      operation: 'sync-audit',
     );
     return buildSyncAuditReport(remoteDb);
   }

@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
 
+import '../../../core/crypto/kdbx_fingerprint.dart';
 import '../../../core/utils/fnv_hash.dart';
 import '../../../core/utils/logger.dart';
 import '../../database/data/atomic_file_store.dart';
@@ -283,8 +284,9 @@ class SyncService {
         'Download',
         () => client.read(encodeDavPath(config.remoteFilePath)),
       );
-      log.i('Downloaded ${bytes.length} bytes');
-      return Uint8List.fromList(bytes);
+      final databaseBytes = Uint8List.fromList(bytes);
+      _logTransfer('download', databaseBytes);
+      return databaseBytes;
     } catch (e) {
       final typed = _asSyncException(e);
       if (typed.type == SyncErrorType.notFound) return null;
@@ -342,8 +344,9 @@ class SyncService {
         eTag: normalizeETag(response.headers.value('etag')),
         mTime: _parseHttpDate(response.headers.value('last-modified')),
       );
-      log.i('Downloaded ${data.length} bytes with a revision token');
-      return (bytes: Uint8List.fromList(data), info: info);
+      final databaseBytes = Uint8List.fromList(data);
+      _logTransfer('download', databaseBytes);
+      return (bytes: databaseBytes, info: info);
     } catch (error) {
       final typed = _asSyncException(error);
       log.e('Download with info failed', error: typed);
@@ -393,7 +396,7 @@ class SyncService {
       if (status != 200 && status != 201 && status != 204) {
         throw _httpException(status, response.statusMessage);
       }
-      log.i('Upload complete');
+      _logTransfer('upload', bytes);
       final responseETag = normalizeETag(response.headers.value('etag'));
       final responseMTime = _parseHttpDate(
         response.headers.value('last-modified'),
@@ -407,6 +410,13 @@ class SyncService {
       log.e('Upload failed', error: typed);
       throw typed;
     }
+  }
+
+  void _logTransfer(String operation, Uint8List bytes) {
+    log.i(
+      '[KDBX] operation=webdav-$operation result=ok bytes=${bytes.length} '
+      'sha256=${kdbxFingerprint(bytes) ?? 'unavailable'}',
+    );
   }
 
   SyncException _httpException(int? status, String? message) {

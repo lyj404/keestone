@@ -1,10 +1,23 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kpasslib/kpasslib.dart';
+import 'package:keestone/core/crypto/crypto_service.dart';
+import 'package:keestone/core/crypto/kdbx_fingerprint.dart';
+import 'package:keestone/features/autofill/services/autofill_snapshot_service.dart';
+import 'package:keestone/features/database/data/csv_service.dart';
 import 'package:keestone/features/database/data/database_service.dart';
+import 'package:keestone/features/settings/data/webdav_config.dart';
+import 'package:keestone/features/sync/data/sync_service.dart';
+import 'package:logger/logger.dart';
+
+class _LoopbackHttpOverrides extends HttpOverrides {}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('DatabaseService lifecycle and search', () {
     late Directory directory;
     late String databasePath;
@@ -104,6 +117,212 @@ void main() {
     );
 
     test(
+      'reopens a saved Proton import from disk and after a WebDAV round trip',
+      () async {
+        CryptoService.initialize();
+        FlutterSecureStorage.setMockInitialValues({
+          'backup_auto_enabled': 'false',
+        });
+        addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+        final diagnostics = _captureKdbxDiagnostics();
+
+        const password = ' example-主密码 ';
+        await service.createDatabase('Test vault', password, databasePath);
+        service.close();
+        final db = await service.openFile(databasePath, password);
+        expect(service.allEntries, isEmpty);
+
+        final csv = CsvService();
+        final entries = csv.importFromCsv('''
+type,name,url,autofillUrls,email,username,password,note,totp,createTime,modifyTime,vault
+login,example.com,https://example.com,,alice@example.com,,some-password,,,,,
+''');
+        expect(csv.createEntries(entries, db, db.root), 1);
+        service.markDirty();
+        final savedBytes = await service.save();
+        expect(
+          await File(databasePath).readAsBytes(),
+          orderedEquals(savedBytes),
+        );
+        service.close();
+
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final remoteBytes = BytesBuilder();
+        server.listen((request) async {
+          final response = request.response;
+          response.headers.set(HttpHeaders.etagHeader, '"test-vault"');
+          if (request.method == 'PUT') {
+            await for (final chunk in request) {
+              remoteBytes.add(chunk);
+            }
+            response.statusCode = HttpStatus.created;
+          } else if (request.method == 'GET') {
+            response.add(remoteBytes.toBytes());
+          } else {
+            response.statusCode = HttpStatus.methodNotAllowed;
+          }
+          await response.close();
+        });
+        final sync = SyncService();
+        final config = WebDavConfig(
+          id: 'test-vault',
+          name: 'Test vault',
+          serverUrl: 'http://127.0.0.1:${server.port}',
+        );
+        final download = await HttpOverrides.runWithHttpOverrides(() async {
+          await sync.uploadDatabase(config, savedBytes);
+          return sync.downloadWithInfo(config);
+        }, _LoopbackHttpOverrides());
+        expect(download!.bytes, orderedEquals(savedBytes));
+        final copyPath = '$databasePath.download.kdbx';
+        await File(copyPath).writeAsBytes(download.bytes, flush: true);
+        final reopened = DatabaseService();
+        final fingerprint = kdbxFingerprint(savedBytes);
+        expect(fingerprint, matches(RegExp(r'^[0-9a-f]{64}$')));
+        for (final path in [databasePath, copyPath]) {
+          if (path == copyPath) await reopened.preloadFile(path);
+          await reopened.openFile(path, password);
+          final entry = reopened.allEntries.single;
+          expect(entry.fields['Title']?.text, 'example.com');
+          expect(entry.fields['UserName']?.text, 'alice@example.com');
+          expect(entry.fields['email']?.text, 'alice@example.com');
+          final autofill = AutofillSnapshotService.buildSnapshot(reopened)
+              .entries
+              .single;
+          expect(autofill.title, 'example.com');
+          expect(autofill.username, 'alice@example.com');
+          expect(autofill.domains, ['example.com']);
+          reopened.close();
+        }
+        for (final operation in [
+          'save-validate',
+          'save-readback',
+          'webdav-upload',
+          'webdav-download',
+          'open-disk',
+          'open-preload',
+        ]) {
+          expect(
+            diagnostics.any(
+              (line) =>
+                  line.contains('operation=$operation ') &&
+                  line.contains('sha256=$fingerprint') &&
+                  (line.contains('result=ok') || line.contains('result=match')),
+            ),
+            isTrue,
+            reason: operation,
+          );
+        }
+        expect(diagnostics.join('\n'), isNot(contains(password.trim())));
+        expect(diagnostics.join('\n'), isNot(contains('some-password')));
+      },
+    );
+
+    test('requires the same password and key file after saving', () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'backup_auto_enabled': 'false',
+      });
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      final diagnostics = _captureKdbxDiagnostics();
+
+      const password = 'test-password';
+      final keyData = Uint8List.fromList(List.filled(32, 1));
+      final wrongKey = Uint8List.fromList(List.filled(32, 2));
+      await service.createDatabase(
+        'Test vault',
+        password,
+        databasePath,
+        keyData: keyData,
+      );
+      final entry = service.createEntry(service.db!.root);
+      entry.fields['Title'] = KdbxTextField.fromText(text: 'Saved entry');
+      await service.save();
+      service.close();
+
+      await expectLater(
+        service.openFile(databasePath, 'incorrect', keyData: keyData),
+        throwsA(isA<InvalidCredentialsError>()),
+      );
+      await expectLater(
+        service.openFile(databasePath, password, keyData: wrongKey),
+        throwsA(isA<InvalidCredentialsError>()),
+      );
+      await expectLater(
+        service.openFile(databasePath, password),
+        throwsA(isA<InvalidCredentialsError>()),
+      );
+      await service.openFile(databasePath, password, keyData: keyData);
+      expect(service.allEntries.single.fields['Title']?.text, 'Saved entry');
+      final failures = diagnostics.where(
+        (line) => line.contains('stage=header-authentication'),
+      );
+      expect(failures, hasLength(3));
+      expect(
+        failures.where((line) => line.contains('keyFileProvided=true')),
+        hasLength(2),
+      );
+      expect(
+        failures.where((line) => line.contains('keyFileProvided=false')),
+        hasLength(1),
+      );
+      expect(failures.every((line) => line.contains('backend=')), isTrue);
+    });
+
+    test(
+      'reports KDBX header and payload failures at different stages',
+      () async {
+        FlutterSecureStorage.setMockInitialValues({
+          'backup_auto_enabled': 'false',
+        });
+        addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+        final diagnostics = _captureKdbxDiagnostics();
+
+        const password = 'test-password';
+        await service.createDatabase('Test vault', password, databasePath);
+        service.close();
+        final file = File(databasePath);
+        final bytes = await file.readAsBytes();
+        final header = ByteData.sublistView(bytes);
+        var headerEnd = 12;
+        while (true) {
+          final fieldType = header.getUint8(headerEnd);
+          final fieldLength = header.getUint32(headerEnd + 1, Endian.little);
+          headerEnd += 5 + fieldLength;
+          if (fieldType == 0) break;
+        }
+
+        final damagedHeader = Uint8List.fromList(bytes)..[headerEnd] ^= 1;
+        await file.writeAsBytes(damagedHeader);
+        await expectLater(
+          service.openFile(databasePath, password),
+          throwsA(isA<DatabaseCorruptedException>()),
+        );
+
+        final damagedPayload = Uint8List.fromList(bytes)..[headerEnd + 64] ^= 1;
+        await file.writeAsBytes(damagedPayload);
+        await expectLater(
+          service.openFile(databasePath, password),
+          throwsA(isA<DatabaseCorruptedException>()),
+        );
+
+        await file.writeAsString('this file has no KDBX signature');
+        await expectLater(
+          service.openFile(databasePath, password),
+          throwsA(isA<DatabaseCorruptedException>()),
+        );
+        expect(
+          diagnostics,
+          containsAll([
+            contains('result=failed stage=header-integrity'),
+            contains('result=failed stage=payload-read'),
+            contains('sha256=unavailable result=failed stage=header-read'),
+          ]),
+        );
+      },
+    );
+
+    test(
       'invalidates the old master password after a password change',
       () async {
         await service.createDatabase(
@@ -173,4 +392,15 @@ void main() {
       expect(change.remoteValues['Password'], DatabaseService.maskedAuditValue);
     });
   });
+}
+
+List<String> _captureKdbxDiagnostics() {
+  final messages = <String>[];
+  void record(OutputEvent event) {
+    messages.addAll(event.lines.where((line) => line.contains('[KDBX]')));
+  }
+
+  Logger.addOutputListener(record);
+  addTearDown(() => Logger.removeOutputListener(record));
+  return messages;
 }

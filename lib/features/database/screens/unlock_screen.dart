@@ -378,6 +378,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     if (!_formKey.currentState!.validate()) return;
     _lastUnlockUsedBiometric = false;
     setState(() => _error = null);
+    log.i('[KDBX] unlock method=manual cloud=$_isCloud');
 
     // Password will be stored after successful unlock in the ref.listen callback
     ref
@@ -415,6 +416,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
 
     if (!mounted) return;
     _lastUnlockUsedBiometric = true;
+    log.i('[KDBX] unlock method=biometric cloud=$_isCloud');
     setState(() {
       _error = null;
       _keyData = storedCredentials.keyData;
