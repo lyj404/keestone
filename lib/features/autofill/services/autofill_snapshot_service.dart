@@ -68,7 +68,7 @@ class AutofillSnapshotService {
 
     final snapshot = buildSnapshot(service);
     if (snapshot.entries.isEmpty) {
-      await delete();
+      await delete(reason: 'empty');
       return;
     }
 
@@ -93,6 +93,10 @@ class AutofillSnapshotService {
         // service can decrypt the snapshot directly (no Dart involved).
         final keyFile = File(_joinPath(file.parent.path, _androidKeyFileName));
         await keyFile.writeAsBytes(key, flush: true);
+        log.i(
+          '[Android Autofill] ${DateTime.now().toUtc().toIso8601String()} '
+          'snapshot written entries=${snapshot.entries.length}',
+        );
       }
     } catch (e, st) {
       log.e('Autofill snapshot write failed', error: e, stackTrace: st);
@@ -131,7 +135,7 @@ class AutofillSnapshotService {
   }
 
   /// Deletes the snapshot (called on lock/close so no credentials linger).
-  Future<void> delete() async {
+  Future<void> delete({String reason = 'disabled'}) async {
     try {
       if (Platform.isIOS) {
         final containerPath = await _channel.invokeMethod<String>('getContainerPath');
@@ -142,12 +146,22 @@ class AutofillSnapshotService {
       } else if (Platform.isAndroid) {
         final dir = await getApplicationSupportDirectory();
         final file = File(_joinPath(dir.path, _snapshotFileName));
-        if (await file.exists()) await file.delete();
+        final hadSnapshot = await file.exists();
+        if (hadSnapshot) await file.delete();
         final keyFile = File(_joinPath(dir.path, _androidKeyFileName));
         if (await keyFile.exists()) await keyFile.delete();
+        log.i(
+          '[Android Autofill] ${DateTime.now().toUtc().toIso8601String()} '
+          'snapshot cleanup reason=$reason result=${hadSnapshot ? 'deleted' : 'missing'}',
+        );
       }
     } catch (_) {
-      // Storage unavailable — nothing to delete.
+      if (Platform.isAndroid) {
+        log.w(
+          '[Android Autofill] ${DateTime.now().toUtc().toIso8601String()} '
+          'snapshot cleanup reason=$reason result=failed',
+        );
+      }
     }
   }
 

@@ -47,25 +47,31 @@ class KeeStoneAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback,
     ) {
+        AutofillDiagnostics.record(this, "request received contexts=${request.fillContexts.size}")
         val structures = request.fillContexts.map { it.structure }
         // Later contexts contain the current fields. Some apps replace their
         // password view when opening a secure keyboard, invalidating older IDs.
         val target = structures.asReversed().firstNotNullOfOrNull { parseStructure(it) }
         if (target == null) {
+            AutofillDiagnostics.record(this, "fields username=0 password=0 response=none reason=no-target")
             callback.onSuccess(null)
             return
         }
+        AutofillDiagnostics.record(this, "fields username=${target.usernameIds.size} " +
+            "password=${target.passwordIds.size} hasDomain=${target.domain != null}")
 
         // Primary path: decrypt the snapshot directly. OEM process managers
         // (e.g. OPPO HansManager) freeze background apps within seconds, so
         // the Dart engine usually cannot answer the channel in time.
-        val candidates = AutofillSnapshotReader.query(this, target.packageName, target.domain)
+        val candidates = AutofillSnapshotReader.query(this, target.packageName, target.domain, "request")
         if (candidates.isNotEmpty()) {
             val response = buildBiometricGatedResponse(target, candidates)
+            AutofillDiagnostics.record(this, "response=${if (response != null) "suggestions" else "open-vault"}")
             callback.onSuccess(response ?: buildOpenAppResponse(target))
             return
         }
         if (snapshotExists()) {
+            AutofillDiagnostics.record(this, "response=none reason=no-candidates")
             // Snapshot present but nothing matched this app/domain.
             callback.onSuccess(null)
             return
@@ -73,6 +79,7 @@ class KeeStoneAutofillService : AutofillService() {
 
         // A channel call here blocks the service's main thread, which is also
         // needed to deliver its reply. Open the vault to create a snapshot.
+        AutofillDiagnostics.record(this, "response=open-vault")
         callback.onSuccess(buildOpenAppResponse(target))
     }
 
@@ -173,21 +180,26 @@ class KeeStoneAutofillService : AutofillService() {
      * even while the Dart engine is frozen by OEM process managers.
      */
     internal object AutofillSnapshotReader {
-    fun query(context: android.content.Context, packageId: String, domain: String?): List<Map<String, Any?>> {
+    fun query(context: android.content.Context, packageId: String, domain: String?, phase: String): List<Map<String, Any?>> {
+        fun unavailable(state: String): List<Map<String, Any?>> {
+            AutofillDiagnostics.record(context, "snapshot phase=$phase state=$state matched=0")
+            return emptyList()
+        }
+
         val snapshotFile = java.io.File(context.filesDir, SNAPSHOT_NAME)
-        if (!snapshotFile.exists()) return emptyList()
+        if (!snapshotFile.exists()) return unavailable("missing")
         val keyFile = java.io.File(context.filesDir, KEY_NAME)
-        if (!keyFile.exists()) return emptyList()
+        if (!keyFile.exists()) return unavailable("key-missing")
         return try {
             val bytes = snapshotFile.readBytes()
             if (bytes.size < 5 + 12 + 16 ||
                 !(bytes[0] == 'K'.code.toByte() && bytes[1] == 'V'.code.toByte() &&
                     bytes[2] == 'A'.code.toByte() && bytes[3] == 'F'.code.toByte())
             ) {
-                return emptyList()
+                return unavailable("invalid-header")
             }
             val key = keyFile.readBytes()
-            if (key.size != 32) return emptyList()
+            if (key.size != 32) return unavailable("invalid-key")
             val combined = bytes.copyOfRange(5, bytes.size)
             val secretKey = javax.crypto.spec.SecretKeySpec(key, "AES")
             val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
@@ -196,7 +208,7 @@ class KeeStoneAutofillService : AutofillService() {
             cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, spec)
             val clear = cipher.doFinal(combined, 12, combined.size - 12)
             val json = org.json.JSONObject(String(clear, Charsets.UTF_8))
-            val entries = json.optJSONArray("entries") ?: return emptyList()
+            val entries = json.optJSONArray("entries") ?: return unavailable("invalid-entries")
             val lowerPackage = packageId.lowercase()
             val lowerDomain = domain?.lowercase()
             data class Scored(val entry: org.json.JSONObject, val score: Int)
@@ -229,6 +241,7 @@ class KeeStoneAutofillService : AutofillService() {
                 if (best > 0) scored.add(Scored(e, best))
             }
             scored.sortByDescending { it.score }
+            AutofillDiagnostics.record(context, "snapshot phase=$phase state=readable matched=${scored.size}")
             scored.take(MAX_DATASETS).map { s ->
                 val e = s.entry
                 mapOf(
@@ -238,9 +251,8 @@ class KeeStoneAutofillService : AutofillService() {
                     "password" to e.optString("password"),
                 )
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "snapshot decrypt/match failed: ${e.message}")
-            emptyList()
+        } catch (_: Exception) {
+            unavailable("read-failed")
         }
     }
 

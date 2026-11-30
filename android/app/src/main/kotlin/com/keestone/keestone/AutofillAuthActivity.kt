@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.service.autofill.Dataset
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
@@ -30,6 +29,7 @@ class AutofillAuthActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AutofillDiagnostics.record(this, "authentication started")
 
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -41,8 +41,7 @@ class AutofillAuthActivity : AppCompatActivity() {
             manager.canAuthenticate()
         }
         if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-            Log.w(TAG, "biometric unavailable: $canAuth")
-            finishCancelled()
+            finishCancelled("unavailable", canAuth)
             return
         }
 
@@ -52,12 +51,16 @@ class AutofillAuthActivity : AppCompatActivity() {
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    AutofillDiagnostics.record(this@AutofillAuthActivity, "authentication succeeded")
                     finishAuthenticated()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    Log.w(TAG, "biometric auth error $errorCode: $errString")
-                    finishCancelled()
+                    finishCancelled("device-auth-error", errorCode)
+                }
+
+                override fun onAuthenticationFailed() {
+                    AutofillDiagnostics.record(this@AutofillAuthActivity, "authentication attempt rejected")
                 }
             },
         )
@@ -70,16 +73,16 @@ class AutofillAuthActivity : AppCompatActivity() {
     }
 
     private fun finishAuthenticated() {
-        val packageId = intent.getStringExtra("packageId") ?: return finishCancelled()
-        val uuid = intent.getStringExtra("uuid") ?: return finishCancelled()
+        val packageId = intent.getStringExtra("packageId") ?: return finishCancelled("missing-selection")
+        val uuid = intent.getStringExtra("uuid") ?: return finishCancelled("missing-selection")
         val candidate = KeeStoneAutofillService.AutofillSnapshotReader
-            .query(this, packageId, intent.getStringExtra("domain"))
-            .firstOrNull { it["uuid"] == uuid } ?: return finishCancelled()
+            .query(this, packageId, intent.getStringExtra("domain"), "authentication")
+            .firstOrNull { it["uuid"] == uuid } ?: return finishCancelled("candidate-unavailable")
         @Suppress("DEPRECATION")
         val usernames = intent.getParcelableArrayListExtra<AutofillId>("usernameIds").orEmpty()
         @Suppress("DEPRECATION")
         val passwords = intent.getParcelableArrayListExtra<AutofillId>("passwordIds").orEmpty()
-        if (usernames.isEmpty() && passwords.isEmpty()) return finishCancelled()
+        if (usernames.isEmpty() && passwords.isEmpty()) return finishCancelled("no-field-ids")
         val view = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, candidate["title"] as? String ?: "KeeStone")
         }
@@ -87,17 +90,18 @@ class AutofillAuthActivity : AppCompatActivity() {
         usernames.forEach { dataset.setValue(it, AutofillValue.forText(candidate["username"] as? String ?: "")) }
         passwords.forEach { dataset.setValue(it, AutofillValue.forText(candidate["password"] as? String ?: "")) }
         setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset.build()))
+        AutofillDiagnostics.record(this, "fill result=returned username=${usernames.size} password=${passwords.size}")
         finish()
     }
 
-    private fun finishCancelled() {
+    private fun finishCancelled(reason: String, code: Int? = null) {
+        val status = code?.let { " code=$it" }.orEmpty()
+        AutofillDiagnostics.record(this, "fill result=cancelled reason=$reason$status")
         setResult(Activity.RESULT_CANCELED)
         finish()
     }
 
     companion object {
-        private const val TAG = "KeeStoneAutofillAuth"
-
         /** PendingIntent handed to Dataset.Builder.setAuthentication. */
         fun authIntentSender(
             context: Context, requestCode: Int, packageId: String, domain: String?, uuid: String,

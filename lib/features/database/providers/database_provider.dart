@@ -821,7 +821,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     _ref.read(activeEntryProvider.notifier).state = null;
     _ref.read(openedFromCloudProvider.notifier).state = false;
     _ref.read(syncStateProvider.notifier).state = SyncState.idle;
-    _maybeDeleteAutofillSnapshot();
+    _maybeDeleteAutofillSnapshot(reason: clearLastOpened ? 'close' : 'lock');
     if (clearLastOpened) {
       unawaited(_ref.read(recentFilesServiceProvider).clearLastOpenedFile());
     }
@@ -846,11 +846,11 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     );
   }
 
-  void _maybeDeleteAutofillSnapshot() {
+  void _maybeDeleteAutofillSnapshot({required String reason}) {
     // Always attempt cleanup on lock/close so a stale snapshot can never
     // outlive the session even if the user later disables autofill.
     unawaited(
-      AutofillSnapshotService().delete().catchError((e, st) {
+      AutofillSnapshotService().delete(reason: reason).catchError((e, st) {
         log.w('Autofill snapshot delete failed', error: e, stackTrace: st);
       }),
     );
