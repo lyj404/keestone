@@ -4,12 +4,110 @@ on:
   push:
     tags:
       - 'v*'
+      - '!v*-*'
+  workflow_dispatch:
+    inputs:
+      beta_tag:
+        description: Existing beta tag (e.g. v1.0.3-beta.3)
+        required: true
+        type: string
+      android:
+        description: Android
+        type: boolean
+        default: false
+      windows:
+        description: Windows
+        type: boolean
+        default: false
+      linux:
+        description: Linux (tar.gz and Debian packages)
+        type: boolean
+        default: false
+      macos:
+        description: macOS
+        type: boolean
+        default: false
+      publish_aur:
+        description: Publish to AUR (requires Linux)
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.beta_tag || github.ref_name }}
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      android: ${{ steps.plan.outputs.android }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      macos: ${{ steps.plan.outputs.macos }}
+      aur: ${{ steps.plan.outputs.aur }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve release tag and platforms
+        id: plan
+        env:
+          BETA_TAG: ${{ inputs.beta_tag }}
+          ANDROID: ${{ inputs.android }}
+          WINDOWS: ${{ inputs.windows }}
+          LINUX: ${{ inputs.linux }}
+          MACOS: ${{ inputs.macos }}
+          PUBLISH_AUR: ${{ inputs.publish_aur }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="$BETA_TAG"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+              echo "::error::Enter a beta tag such as v1.0.3-beta.3."
+              exit 1
+            fi
+            if [[ "$ANDROID" != true && "$WINDOWS" != true && "$LINUX" != true && "$MACOS" != true ]]; then
+              echo "::error::Select at least one platform."
+              exit 1
+            fi
+            if [[ "$PUBLISH_AUR" == true && "$LINUX" != true ]]; then
+              echo "::error::Publishing to AUR requires Linux."
+              exit 1
+            fi
+            git fetch --no-tags origin "refs/tags/$tag"
+            sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+            if result=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
+              echo "::error::A release already exists for $tag."
+              exit 1
+            elif [[ "$result" != *"(HTTP 404)"* ]]; then
+              printf '%s\n' "$result" >&2
+              exit 1
+            fi
+          else
+            sha=$(git rev-parse --verify 'HEAD^{commit}')
+            ANDROID=true WINDOWS=true LINUX=true MACOS=true PUBLISH_AUR=true
+          fi
+          {
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "android=$ANDROID"
+            echo "windows=$WINDOWS"
+            echo "linux=$LINUX"
+            echo "macos=$MACOS"
+            echo "aur=$PUBLISH_AUR"
+          } >> "$GITHUB_OUTPUT"
+
   build-windows:
+    needs: prepare
+    if: needs.prepare.outputs.windows == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -35,7 +133,8 @@ jobs:
           echo "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - uses: actions/checkout@v7
-
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -85,7 +184,7 @@ jobs:
       - name: Package ZIP
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}" -replace '/', '-'
+          $tag = $env:RELEASE_TAG
           Compress-Archive -Path "build\windows\${{ matrix.arch }}\runner\Release\*" -DestinationPath "KeeStone-$tag-windows-${{ matrix.arch }}.zip"
 
       - name: Ensure Inno Setup
@@ -103,7 +202,7 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}" -replace '^v', ''
+          $version = $env:RELEASE_TAG -replace '^v', ''
           $sourceDir = "${{ github.workspace }}\build\windows\${{ matrix.arch }}\runner\Release"
           $candidates = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -137,6 +236,10 @@ jobs:
             build/windows/installer/KeeStone-*-windows-${{ matrix.arch }}-setup.exe
 
   build-linux:
+    needs: prepare
+    if: needs.prepare.outputs.linux == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -156,7 +259,8 @@ jobs:
             flutter_channel: master
     steps:
       - uses: actions/checkout@v7
-
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.90.0
 
@@ -195,13 +299,12 @@ jobs:
 
       - name: Package tar.gz
         run: |
-          tag="${{ github.ref_name }}"
-          tag="${tag//\//-}"
+          tag="$RELEASE_TAG"
           tar -czf "KeeStone-${tag}-linux-${{ matrix.arch }}.tar.gz" -C "build/linux/${{ matrix.flutter_arch }}/release/bundle" .
 
       - name: Package deb
         run: |
-          tag="${{ github.ref_name }}"
+          tag="$RELEASE_TAG"
           version="${tag#v}"
           pkg_dir="keestone_${version}_${{ matrix.deb_arch }}"
           bundle_dir="build/linux/${{ matrix.flutter_arch }}/release/bundle"
@@ -257,6 +360,10 @@ jobs:
             keestone_*_${{ matrix.deb_arch }}.deb
 
   build-macos:
+    needs: prepare
+    if: needs.prepare.outputs.macos == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -272,7 +379,8 @@ jobs:
             binary_arch: arm64
     steps:
       - uses: actions/checkout@v7
-
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.90.0
         with:
@@ -318,7 +426,7 @@ jobs:
           test -f "$dylib"
           lipo "$executable" -verify_arch "${{ matrix.binary_arch }}"
           lipo "$dylib" -verify_arch "${{ matrix.binary_arch }}"
-          tag="${GITHUB_REF_NAME//\//-}"
+          tag="$RELEASE_TAG"
           ditto -c -k --sequesterRsrc --keepParent "$app" "KeeStone-${tag}-macos-${{ matrix.arch }}.zip"
 
       - uses: actions/upload-artifact@v4
@@ -327,10 +435,15 @@ jobs:
           path: KeeStone-*-macos-${{ matrix.arch }}.zip
 
   build-android:
+    needs: prepare
+    if: needs.prepare.outputs.android == 'true'
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -424,8 +537,7 @@ jobs:
 
       - name: Package
         run: |
-          tag="${{ github.ref_name }}"
-          tag="${tag//\//-}"
+          tag="$RELEASE_TAG"
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
             abi=$(basename "$apk" | sed 's/app-//;s/-release.apk//')
             cp "$apk" "KeeStone-${tag}-android-${abi}.apk"
@@ -437,8 +549,25 @@ jobs:
           path: KeeStone-*.apk
 
   release:
-    needs: [build-windows, build-linux, build-macos, build-android]
+    needs: [prepare, build-windows, build-linux, build-macos, build-android]
+    if: >-
+      ${{
+        !cancelled() && needs.prepare.result == 'success' &&
+        (needs.prepare.outputs.windows != 'true' || needs.build-windows.result == 'success') &&
+        (needs.prepare.outputs.linux != 'true' || needs.build-linux.result == 'success') &&
+        (needs.prepare.outputs.macos != 'true' || needs.build-macos.result == 'success') &&
+        (needs.prepare.outputs.android != 'true' || needs.build-android.result == 'success')
+      }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      WINDOWS: ${{ needs.prepare.outputs.windows }}
+      LINUX: ${{ needs.prepare.outputs.linux }}
+      MACOS: ${{ needs.prepare.outputs.macos }}
+      ANDROID: ${{ needs.prepare.outputs.android }}
+      PUBLISH_AUR: ${{ needs.prepare.outputs.aur }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -454,32 +583,50 @@ jobs:
           echo "Downloaded release files:"
           find . -maxdepth 1 -type f -print | sort
 
-          installer_count=$(find . -maxdepth 1 -type f -name 'KeeStone-*-setup.exe' | wc -l)
-          if [ "$installer_count" -eq 0 ]; then
-            echo "Windows installer is missing after artifact download." >&2
-            find . -maxdepth 4 -type f -print | sort
-            exit 1
-          fi
-
-      - name: Generate checksums
-        run: find . -maxdepth 1 -type f \( -name 'KeeStone-*' -o -name 'keestone_*' \) -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-
-      - name: Generate download instructions
+      - name: Validate assets and generate download instructions
+        id: assets
         shell: bash
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           version="${tag#v}"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
-          for asset in \
-            "KeeStone-$tag-windows-x64.zip" "KeeStone-$tag-windows-arm64.zip" \
-            "KeeStone-$tag-windows-x64-setup.exe" "KeeStone-$tag-windows-arm64-setup.exe" \
-            "keestone_${version}_amd64.deb" "keestone_${version}_arm64.deb" \
-            "KeeStone-$tag-macos-arm64.zip" "KeeStone-$tag-macos-x64.zip" \
-            "KeeStone-$tag-android-arm64-v8a.apk" "KeeStone-$tag-android-armeabi-v7a.apk" \
-            "KeeStone-$tag-android-x86_64.apk"; do
+          assets=()
+          if [[ "$WINDOWS" == true ]]; then
+            assets+=("KeeStone-$tag-windows-"{x64,arm64}{.zip,-setup.exe})
+          fi
+          if [[ "$LINUX" == true ]]; then
+            assets+=("KeeStone-$tag-linux-"{x64,arm64}.tar.gz "keestone_${version}_"{amd64,arm64}.deb)
+          fi
+          if [[ "$MACOS" == true ]]; then
+            assets+=("KeeStone-$tag-macos-"{arm64,x64}.zip)
+          fi
+          if [[ "$ANDROID" == true ]]; then
+            assets+=("KeeStone-$tag-android-"{arm64-v8a,armeabi-v7a,x86_64}.apk)
+          fi
+          for asset in "${assets[@]}"; do
             test -f "$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
           done
+          printf '%s\0' "${assets[@]}" | sort -z | xargs -0 sha256sum > SHA256SUMS
+          {
+            echo 'files<<EOF'
+            printf '%s\n' "${assets[@]}" SHA256SUMS
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            {
+              printf '## Downloads / 下载\n\n'
+              for asset in "${assets[@]}"; do
+                printf -- '- [%s](%s/%s)\n' "$asset" "$base" "$asset"
+              done
+              if [[ "$PUBLISH_AUR" == true ]]; then
+                printf '\nArch Linux (AUR): `yay -S %s-bin`\n' keestone
+              fi
+            } > release-notes.md
+            exit 0
+          fi
+
           cat > release-notes.md <<EOF
           ## Downloads / 下载
 
@@ -495,27 +642,27 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' }}
+          make_latest: ${{ github.event_name == 'workflow_dispatch' && 'false' || 'true' }}
           generate_release_notes: true
           body_path: release-notes.md
-          files: |
-            KeeStone-*.zip
-            KeeStone-*.tar.gz
-            KeeStone-*.apk
-            KeeStone-*-macos-*.zip
-            KeeStone-*-setup.exe
-            keestone_*.deb
-            SHA256SUMS
+          fail_on_unmatched_files: true
+          files: ${{ steps.assets.outputs.files }}
   publish-aur:
-    needs: [release]
+    needs: [prepare, release]
+    if: needs.release.result == 'success' && needs.prepare.outputs.aur == 'true'
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Extract version
         id: version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # AUR pkgver forbids hyphens: v0.9.9-beta.1 -> 0.9.9beta.1
           echo "pkgver=${version//-/}" >> "$GITHUB_OUTPUT"
@@ -523,27 +670,25 @@ jobs:
       - name: Update PKGBUILD version
         run: |
           version="${{ steps.version.outputs.version }}"
-          sed -i "s/pkgver=.*/pkgver=${{ steps.version.outputs.pkgver }}/" PKGBUILD
-          sed -i "s/pkgrel=.*/pkgrel=1/" PKGBUILD
-          # Download URLs must keep the original tag name (v0.9.9-beta.1),
-          # which differs from the sanitized pkgver on pre-release tags.
-          sed -i -E "s|releases/download/v[^/]+|releases/download/v${version}|g" PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${{ steps.version.outputs.pkgver }}/" PKGBUILD
+          sed -i "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          sed -i "s/^_release_tag=.*/_release_tag=v${version}/" PKGBUILD
 
       - name: Resolve release archive checksums
         id: archive
         run: |
           set -euo pipefail
-          version="${{ steps.version.outputs.version }}"
-          base_url="https://github.com/${{ github.repository }}/releases/download/v${version}"
+          source ./PKGBUILD
 
-          declare -A files=(
-            [x86_64]="KeeStone-v${version}-linux-x64.tar.gz"
-            [aarch64]="KeeStone-v${version}-linux-arm64.tar.gz"
+          declare -A archive_urls=(
+            [x86_64]="${source_x86_64[0]}"
+            [aarch64]="${source_aarch64[0]}"
           )
 
           for arch in x86_64 aarch64; do
-            file="${files[$arch]}"
-            curl --fail --location --retry 4 -o "$file" "$base_url/$file"
+            archive_url="${archive_urls[$arch]}"
+            file="${archive_url##*/}"
+            curl --fail --location --retry 4 -o "$file" "$archive_url"
             sum="$(sha256sum "$file" | cut -d' ' -f1)"
             echo "sha256_${arch}=${sum}" >> "$GITHUB_OUTPUT"
             echo "Resolved $file -> $sum"
