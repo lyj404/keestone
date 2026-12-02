@@ -23,9 +23,9 @@ internal object AutofillWebTrust {
     // Published by Mozilla at accounts.firefox.com/.well-known/assetlinks.json.
     private const val FIREFOX = "A78B62A5165B4494B2FEAD9E76A280D22D937FEE6251AECE599446B2EA319B04"
 
-    fun verify(context: Context, packageName: String, host: String, signal: CancellationSignal): AutofillWebTrustResult {
+    fun verify(context: Context, packageName: String, host: String, signal: CancellationSignal, requestId: String?): AutofillWebTrustResult {
         fun unverified(reason: String): AutofillWebTrustResult {
-            AutofillDiagnostics.record(context, "web-verification result=unverified reason=$reason")
+            AutofillDiagnostics.record(context, "web-verification result=unverified reason=$reason", requestId)
             return AutofillWebTrustResult.UNVERIFIED
         }
         return try {

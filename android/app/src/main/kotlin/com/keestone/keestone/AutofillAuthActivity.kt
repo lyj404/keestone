@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 
 @RequiresApi(Build.VERSION_CODES.O)
 class AutofillAuthActivity : AppCompatActivity() {
+    private val requestId get() = intent.getBundleExtra(AUTOFILL_TARGET)?.getString("requestId")
     private val keyguard get() = getSystemService(KeyguardManager::class.java)
     private val legacy get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
     private var confirmingDeviceCredential = false
@@ -25,7 +26,7 @@ class AutofillAuthActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         confirmingDeviceCredential = savedInstanceState?.getBoolean("confirmingDeviceCredential") ?: false
         if (confirmingDeviceCredential) return
-        AutofillDiagnostics.record(this, "authentication started")
+        AutofillDiagnostics.record(this, "authentication started", requestId)
         val biometric = BiometricManager.Authenticators.BIOMETRIC_WEAK
         val authenticators = if (legacy) biometric else biometric or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
@@ -96,12 +97,12 @@ class AutofillAuthActivity : AppCompatActivity() {
         usernames.forEach { dataset.setValue(it, AutofillValue.forText(credential.username)) }
         passwords.forEach { dataset.setValue(it, AutofillValue.forText(credential.password)) }
         setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset.build()))
-        AutofillDiagnostics.record(this, "fill result=returned username=${usernames.size} password=${passwords.size}")
+        AutofillDiagnostics.record(this, "fill result=returned username=${usernames.size} password=${passwords.size}", requestId)
         finish()
     }
 
     private fun finishCancelled(reason: String) {
-        AutofillDiagnostics.record(this, "fill result=cancelled reason=$reason")
+        AutofillDiagnostics.record(this, "fill result=cancelled reason=$reason", requestId)
         setResult(Activity.RESULT_CANCELED)
         finish()
     }

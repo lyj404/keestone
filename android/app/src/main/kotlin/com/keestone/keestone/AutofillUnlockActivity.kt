@@ -92,10 +92,10 @@ class AutofillUnlockActivity : Activity() {
         val response = (snapshot as? AutofillSnapshotResult.Available)?.let { autofillResponse(this, target, it.matches, inline) }
         if (response != null) {
             setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response))
-            AutofillDiagnostics.record(this, "unlock result=returned")
+            AutofillDiagnostics.record(this, "unlock result=returned", target.requestId)
         } else {
             setResult(RESULT_CANCELED)
-            AutofillDiagnostics.record(this, "unlock result=cancelled")
+            AutofillDiagnostics.record(this, "unlock result=cancelled", target.requestId)
         }
         finish()
     }

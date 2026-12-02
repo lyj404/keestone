@@ -38,7 +38,7 @@ internal object AutofillSnapshotReader {
     @RequiresApi(Build.VERSION_CODES.O)
     fun query(context: Context, target: AutofillTarget, phase: String, selectedUuid: String? = null): AutofillSnapshotResult {
         fun unavailable(state: String): AutofillSnapshotResult {
-            AutofillDiagnostics.record(context, "snapshot phase=$phase state=$state matched=0")
+            AutofillDiagnostics.record(context, "snapshot phase=$phase state=$state matched=0", target.requestId)
             return AutofillSnapshotResult.Unavailable
         }
         val snapshot = File(context.filesDir, SNAPSHOT_NAME)
@@ -59,7 +59,7 @@ internal object AutofillSnapshotReader {
             val fingerprints = lazy { AutofillWebTrust.packageFingerprints(context, target.packageName) }
             val matches = match(JSONObject(String(clear, Charsets.UTF_8)), target, selectedUuid, fingerprints)
                 ?: return unavailable("invalid-entries")
-            AutofillDiagnostics.record(context, "snapshot phase=$phase state=readable matched=${matches.size}")
+            AutofillDiagnostics.record(context, "snapshot phase=$phase state=readable matched=${matches.size}", target.requestId)
             AutofillSnapshotResult.Available(matches)
         } catch (_: Exception) {
             unavailable("read-failed")

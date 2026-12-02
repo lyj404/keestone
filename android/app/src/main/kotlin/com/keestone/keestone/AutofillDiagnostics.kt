@@ -17,9 +17,10 @@ internal object AutofillDiagnostics {
     }
 
     @Synchronized
-    fun record(context: Context, event: String) {
+    fun record(context: Context, event: String, requestId: String? = null) {
         try {
-            val line = "${clock.format(Date())} [Android Autofill] $event\n"
+            val request = requestId?.let { "requestId=$it " }.orEmpty()
+            val line = "${clock.format(Date())} [Android Autofill] $request$event\n"
             val file = File(context.filesDir, FILE_NAME)
             if (file.length() + line.toByteArray().size > MAX_BYTES) {
                 if (!file.renameTo(File(context.filesDir, "$FILE_NAME.1"))) {

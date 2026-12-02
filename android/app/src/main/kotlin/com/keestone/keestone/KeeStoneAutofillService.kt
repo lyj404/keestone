@@ -17,6 +17,7 @@ import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.autofill.AutofillId
 import android.service.autofill.InlinePresentation
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
@@ -26,40 +27,77 @@ import java.util.concurrent.Executors
 class KeeStoneAutofillService : AutofillService() {
     private val worker = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
+    private var requestNumber = 0L
+    private var previousRequestNumber = 0L
+    private var previousPackage: String? = null
+    private var previousFocus: AutofillId? = null
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
-        AutofillDiagnostics.record(this, "request received contexts=${request.fillContexts.size}")
+        val number = ++requestNumber
+        val requestId = newAutofillRequestIdentity().take(8)
+        fun diagnostic(event: String) = AutofillDiagnostics.record(this, event, requestId)
         val context = request.fillContexts.lastOrNull()
+        val inline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
+        val inlineSlots = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inline?.maxSuggestionCount ?: 0 else 0
+        diagnostic("request received contexts=${request.fillContexts.size} inlineRequested=${inline != null} inlineSlots=$inlineSlots")
         if (context == null) {
             callback.onSuccess(null)
+            diagnostic("response submitted empty=true reason=no-context")
             return
         }
+        var timedOut = false
+        var submitted = false
         val timeout = Runnable {
             if (!cancellationSignal.isCanceled) {
-                AutofillDiagnostics.record(this, "response=none reason=timeout")
+                timedOut = true
                 callback.onSuccess(null)
+                diagnostic("response submitted empty=true reason=timeout")
+                cancellationSignal.cancel()
             }
-            cancellationSignal.cancel()
         }
         main.postDelayed(timeout, 3500)
-        val inline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
+        cancellationSignal.setOnCancelListener {
+            main.post {
+                main.removeCallbacks(timeout)
+                if (!timedOut) diagnostic("request cancelled responseSubmitted=$submitted")
+            }
+        }
         worker.execute {
             if (cancellationSignal.isCanceled) return@execute
             val response = try {
-                val target = AutofillTargetParser.parse(context)
-                if (target == null) {
-                    AutofillDiagnostics.record(this, "response=none reason=no-target")
-                    null
-                } else responseFor(target, cancellationSignal, inline)
+                val packageName = context.structure.activityComponent?.packageName
+                val focusedId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.focusedId else null
+                val focusChanged = recordFocus(number, packageName, focusedId)
+                diagnostic("request target package=${packageName ?: "unknown"} " +
+                    "focusChanged=${focusChanged ?: "unknown"}")
+                AutofillTargetParser.parse(context, ::diagnostic)?.let {
+                    responseFor(it.copy(requestId = requestId), cancellationSignal, inline)
+                }
             } catch (_: RuntimeException) {
-                AutofillDiagnostics.record(this, "response=none reason=request-failed")
+                diagnostic("response=none reason=request-failed")
                 null
             }
             main.post {
                 main.removeCallbacks(timeout)
-                if (!cancellationSignal.isCanceled) callback.onSuccess(response)
+                if (!cancellationSignal.isCanceled) {
+                    callback.onSuccess(response)
+                    submitted = true
+                    diagnostic("response submitted empty=${response == null}")
+                }
             }
         }
+    }
+
+    @Synchronized
+    private fun recordFocus(number: Long, packageName: String?, focusedId: AutofillId?): Boolean? {
+        if (number <= previousRequestNumber) return null
+        val focusChanged = if (number == previousRequestNumber + 1 && packageName != null &&
+            packageName == previousPackage && previousFocus != null && focusedId != null
+        ) previousFocus != focusedId else null
+        previousRequestNumber = number
+        previousPackage = packageName
+        previousFocus = focusedId
+        return focusChanged
     }
 
     override fun onDestroy() {
@@ -72,14 +110,14 @@ class KeeStoneAutofillService : AutofillService() {
 
     private fun responseFor(target: AutofillTarget, signal: CancellationSignal, inline: InlineSuggestionsRequest?): FillResponse? {
         AutofillDiagnostics.record(this, "fields username=${target.usernameIds.size} " +
-            "password=${target.passwordIds.size} hasDomain=${target.domain != null} focus=${target.focus?.name}")
+            "password=${target.passwordIds.size} hasDomain=${target.domain != null} focus=${target.focus?.name}", target.requestId)
         val verifiedTarget = if (target.domain != null) {
-            val trust = AutofillWebTrust.verify(this, target.packageName, target.domain, signal)
+            val trust = AutofillWebTrust.verify(this, target.packageName, target.domain, signal, target.requestId)
             if (trust == AutofillWebTrustResult.UNVERIFIED) {
-                AutofillDiagnostics.record(this, "response=none reason=unverified-web-target")
+                AutofillDiagnostics.record(this, "response=none reason=unverified-web-target", target.requestId)
                 return null
             }
-            AutofillDiagnostics.record(this, "web-verification result=${trust.name}")
+            AutofillDiagnostics.record(this, "web-verification result=${trust.name}", target.requestId)
             target.copy(webTrust = trust)
         } else target
         if (signal.isCanceled) return null
@@ -111,7 +149,7 @@ class KeeStoneAutofillService : AutofillService() {
         } else {
             builder.setAuthentication(ids, sender, menu)
         }
-        AutofillDiagnostics.record(this, "response=unlock-vault")
+        AutofillDiagnostics.record(this, "response=unlock-vault inlineBuilt=${if (chip == null) 0 else 1}", target.requestId)
         return builder.build()
     }
 }
@@ -144,10 +182,12 @@ internal fun autofillResponse(
     val response = FillResponse.Builder()
     val inlineLimit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inline?.maxSuggestionCount ?: 0 else 0
     val inlinePlan = planAutofillInline(inlineLimit, focusedMatches)
+    var inlineBuilt = 0
     for ((index, credential) in candidates.withIndex()) {
         val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && index < inlinePlan.credentialCount) {
             AutofillInline.presentation(context, inline, index, credential.label)
         } else null
+        if (chip != null) inlineBuilt++
         val dataset = autofillDatasetBuilder(context, credential.label, chip)
         if (credential.username.isNotEmpty()) target.usernameIds.forEach { dataset.setValue(it, null) }
         if (credential.password.isNotEmpty()) target.passwordIds.forEach { dataset.setValue(it, null) }
@@ -162,6 +202,7 @@ internal fun autofillResponse(
     val selectionChip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pickerPosition != null) {
         AutofillInline.presentation(context, inline, pickerPosition, label)
     } else null
+    if (selectionChip != null) inlineBuilt++
     val selection = autofillDatasetBuilder(context, label, selectionChip)
     target.ids.forEach { selection.setValue(it, null) }
     val selectionIntent = Intent(context, AutofillUnlockActivity::class.java)
@@ -172,7 +213,8 @@ internal fun autofillResponse(
         response.setFillDialogTriggerIds(*target.passwordIds.toTypedArray())
     }
     AutofillDiagnostics.record(context, "response=suggestions automatic=${candidates.size} " +
-        "focusedMatches=$focusedMatches manual=true")
+        "focusedMatches=$focusedMatches manual=true inlineBuilt=$inlineBuilt " +
+        "inlinePlanned=${inlinePlan.credentialCount + if (pickerPosition == null) 0 else 1}", target.requestId)
     return response.build()
 }
 

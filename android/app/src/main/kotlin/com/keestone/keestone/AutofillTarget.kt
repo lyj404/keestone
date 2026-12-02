@@ -18,6 +18,7 @@ internal data class AutofillTarget(
     val passwordIds: List<AutofillId>,
     val focus: AutofillFocus?,
     val webTrust: AutofillWebTrustResult = AutofillWebTrustResult.UNVERIFIED,
+    val requestId: String? = null,
 ) {
     val ids get() = usernameIds + passwordIds
 
@@ -26,6 +27,7 @@ internal data class AutofillTarget(
         putString("domain", domain)
         putString("focus", focus?.name)
         putString("webTrust", webTrust.name)
+        putString("requestId", requestId)
         putParcelableArrayList("usernameIds", ArrayList(usernameIds))
         putParcelableArrayList("passwordIds", ArrayList(passwordIds))
     }
@@ -43,7 +45,7 @@ internal data class AutofillTarget(
             val trustName = bundle.getString("webTrust")
             val webTrust = AutofillWebTrustResult.entries.firstOrNull { it.name == trustName }
                 ?: AutofillWebTrustResult.UNVERIFIED
-            return AutofillTarget(packageName, domain, usernames, passwords, focus, webTrust)
+            return AutofillTarget(packageName, domain, usernames, passwords, focus, webTrust, bundle.getString("requestId"))
         }
     }
 }
@@ -60,20 +62,32 @@ internal object AutofillTargetParser {
         val form: ViewNode?,
     )
 
-    fun parse(context: FillContext): AutofillTarget? {
+    fun parse(context: FillContext, diagnostic: (String) -> Unit): AutofillTarget? {
+        fun reject(reason: String): AutofillTarget? {
+            diagnostic("response=none reason=no-target detail=$reason")
+            return null
+        }
         val structure = context.structure
-        val packageName = structure.activityComponent?.packageName ?: return null
+        val packageName = structure.activityComponent?.packageName ?: return reject("missing-package")
         val focusedId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.focusedId else null
+        var focusExclusion = "focus-node-missing"
         for (i in 0 until structure.windowNodeCount) {
             val fields = mutableListOf<Field>()
-            collect(structure.getWindowNodeAt(i).rootViewNode, emptyList(), null, null, false, fields)
-            val focused = fields.singleOrNull { if (focusedId != null) it.id == focusedId else it.focused }
-                ?: continue
+            collect(structure.getWindowNodeAt(i).rootViewNode, emptyList(), null, null, false, fields) { node, reason ->
+                if (if (focusedId != null) node.autofillId == focusedId else node.isFocused) {
+                    focusExclusion = reason
+                }
+            }
+            val focusedFields = fields.filter { if (focusedId != null) it.id == focusedId else it.focused }
+            if (focusedFields.size > 1) focusExclusion = "ambiguous-focus"
+            val focused = focusedFields.singleOrNull() ?: continue
+            diagnostic("focus-node candidate=true role=${focused.role} web=${focused.web} form=${focused.form != null}")
             val domain = if (focused.web) {
-                val document = focused.document ?: return null
+                val document = focused.document ?: return reject("missing-web-origin")
                 // Android 8 exposes the host without the scheme.
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || document.webScheme != "https") return null
-                autofillHost(document.webDomain ?: return null) ?: return null
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return reject("web-scheme-unavailable")
+                if (document.webScheme != "https") return reject("web-scheme-not-https")
+                autofillHost(document.webDomain ?: return reject("missing-web-host")) ?: return reject("invalid-web-host")
             } else null
             val peers = fields.filter { it.web == focused.web && it.document === focused.document && it.form === focused.form }
             val scope = when {
@@ -98,11 +112,16 @@ internal object AutofillTargetParser {
                     AutofillTarget(
                         packageName, domain, listOf(focused.id), listOfNotNull(password?.id), AutofillFocus.USERNAME,
                     )
-                } else null
-                LoginField.OTHER -> null
+                } else {
+                    diagnostic("username-scope fields=${usernameScope.size} " +
+                        "passwords=${scope.count { it.role == LoginField.PASSWORD }}")
+                    reject("username-not-selected")
+                }
+                LoginField.OTHER -> reject("unsupported-login-field")
             }
         }
-        return null
+        diagnostic("focus-node candidate=false observed=${focusExclusion != "focus-node-missing"}")
+        return reject(focusExclusion)
     }
 
     private fun nativeScope(focused: Field, fields: List<Field>): List<Field> {
@@ -143,8 +162,12 @@ internal object AutofillTargetParser {
     private fun collect(
         node: ViewNode, parents: List<ViewNode>, previousDocument: ViewNode?, previousForm: ViewNode?,
         inWeb: Boolean, fields: MutableList<Field>,
+        onExcluded: (ViewNode, String) -> Unit,
     ) {
-        if (node.visibility != View.VISIBLE || node.isAssistBlocked) return
+        if (node.visibility != View.VISIBLE || node.isAssistBlocked) {
+            onExcluded(node, "hidden-or-blocked-focus")
+            return
+        }
         val document = if (node.webDomain.isNullOrBlank()) previousDocument else node
         val html = node.htmlInfo
         val tag = html?.tag?.lowercase(Locale.ROOT)
@@ -157,14 +180,22 @@ internal object AutofillTargetParser {
             else -> previousForm
         }
         val id = node.autofillId
-        if (id != null && node.isEnabled && (node.autofillType == View.AUTOFILL_TYPE_TEXT || tag == "input")) {
+        val exclusion = when {
+            id == null -> "focus-id-missing"
+            !node.isEnabled -> "focus-disabled"
+            node.autofillType != View.AUTOFILL_TYPE_TEXT && tag != "input" -> "focus-not-text-input"
+            else -> null
+        }
+        if (exclusion == null && id != null) {
             val attributes = html?.attributes.orEmpty().associate { it.first.lowercase(Locale.ROOT) to it.second }
             val role = classifyLoginField(tag, attributes, node.autofillHints.orEmpty().toList(), nativeRole(node.inputType), node.idEntry)
             fields.add(Field(id, role, node.isFocused, parents, web, currentDocument, form))
+        } else if (exclusion != null) {
+            onExcluded(node, exclusion)
         }
         val ancestors = parents + node
         for (i in 0 until node.childCount) {
-            collect(node.getChildAt(i), ancestors, currentDocument, form, web, fields)
+            collect(node.getChildAt(i), ancestors, currentDocument, form, web, fields, onExcluded)
         }
     }
 }
