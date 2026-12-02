@@ -16,6 +16,7 @@ internal data class AutofillTarget(
     val domain: String?,
     val usernameIds: List<AutofillId>,
     val passwordIds: List<AutofillId>,
+    val focus: AutofillFocus?,
     val webTrust: AutofillWebTrustResult = AutofillWebTrustResult.UNVERIFIED,
 ) {
     val ids get() = usernameIds + passwordIds
@@ -23,6 +24,7 @@ internal data class AutofillTarget(
     fun toBundle() = Bundle().apply {
         putString("packageId", packageName)
         putString("domain", domain)
+        putString("focus", focus?.name)
         putString("webTrust", webTrust.name)
         putParcelableArrayList("usernameIds", ArrayList(usernameIds))
         putParcelableArrayList("passwordIds", ArrayList(passwordIds))
@@ -36,10 +38,12 @@ internal data class AutofillTarget(
             val passwords = bundle.getParcelableArrayList<AutofillId>("passwordIds").orEmpty()
             if (usernames.isEmpty() && passwords.isEmpty()) return null
             val domain = bundle.getString("domain")
+            val focusName = bundle.getString("focus")
+            val focus = AutofillFocus.entries.firstOrNull { it.name == focusName }
             val trustName = bundle.getString("webTrust")
             val webTrust = AutofillWebTrustResult.entries.firstOrNull { it.name == trustName }
                 ?: AutofillWebTrustResult.UNVERIFIED
-            return AutofillTarget(packageName, domain, usernames, passwords, webTrust)
+            return AutofillTarget(packageName, domain, usernames, passwords, focus, webTrust)
         }
     }
 }
@@ -84,10 +88,16 @@ internal object AutofillTargetParser {
             }
             val username = selectLoginUsername(usernameScope, Field::role)
             return when (focused.role) {
-                LoginField.USERNAME -> AutofillTarget(packageName, domain, listOf(focused.id), listOfNotNull(password?.id))
-                LoginField.PASSWORD -> AutofillTarget(packageName, domain, listOfNotNull(username?.id), listOf(focused.id))
+                LoginField.USERNAME -> AutofillTarget(
+                    packageName, domain, listOf(focused.id), listOfNotNull(password?.id), AutofillFocus.USERNAME,
+                )
+                LoginField.PASSWORD -> AutofillTarget(
+                    packageName, domain, listOfNotNull(username?.id), listOf(focused.id), AutofillFocus.PASSWORD,
+                )
                 LoginField.LOGIN_IDENTIFIER, LoginField.POSSIBLE_USERNAME -> if (username == focused) {
-                    AutofillTarget(packageName, domain, listOf(focused.id), listOfNotNull(password?.id))
+                    AutofillTarget(
+                        packageName, domain, listOf(focused.id), listOfNotNull(password?.id), AutofillFocus.USERNAME,
+                    )
                 } else null
                 LoginField.OTHER -> null
             }

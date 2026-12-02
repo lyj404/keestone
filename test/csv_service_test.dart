@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:keestone/features/autofill/data/autofill_matcher.dart';
 import 'package:keestone/features/database/data/csv_service.dart';
 
 const protonHeader =
@@ -7,6 +8,47 @@ const protonHeader =
 
 void main() {
   final service = CsvService();
+
+  test('keeps each Proton default URL as a separate autofill target', () {
+    final entry = service.importFromCsv('''
+$protonHeader
+login,Example,"https://example.com/, https://example.net/",,alice@example.com,,example-password,,,,,
+''').single;
+
+    expect(AutofillMatcher.parseUrlField(entry.url), [
+      (value: 'example.com', isPackage: false),
+      (value: 'example.net', isPackage: false),
+    ]);
+  });
+
+  test('imports explicit Android URLs and preserves restrictive rules', () {
+    final entry = service.importFromCsv('''
+$protonHeader
+login,Example,https://example.com/,"[{""url"":""https://example.com/"",""mode"":0},{""url"":""androidapp://com.example.app"",""mode"":0},{""url"":""https://restricted.example.net/"",""mode"":1},{""url"":""androidapp://com.example.blocked"",""mode"":2}]",alice@example.com,,example-password,,,,,
+''').single;
+
+    expect(AutofillMatcher.parseUrlField(entry.url), [
+      (value: 'example.com', isPackage: false),
+      (value: 'com.example.app', isPackage: true),
+    ]);
+    expect(
+      entry.customFields['autofillUrls'],
+      contains('restricted.example.net'),
+    );
+  });
+
+  test('falls back to Proton flat URLs when the rules are malformed', () {
+    final entry = service.importFromCsv('''
+$protonHeader
+login,Example,"https://example.com/, https://example.net/",invalid-json,alice@example.com,,example-password,,,,,
+''').single;
+
+    expect(AutofillMatcher.parseUrlField(entry.url), [
+      (value: 'example.com', isPackage: false),
+      (value: 'example.net', isPackage: false),
+    ]);
+    expect(entry.customFields['autofillUrls'], 'invalid-json');
+  });
 
   test('uses the login email only when the Proton username is blank', () {
     final entries = service.importFromCsv('''

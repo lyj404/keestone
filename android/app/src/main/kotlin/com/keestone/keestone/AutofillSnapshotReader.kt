@@ -17,6 +17,10 @@ internal data class AutofillCredential(val uuid: String, val title: String, val 
     fun canFill(target: AutofillTarget): Boolean =
         (target.usernameIds.isNotEmpty() && username.isNotEmpty()) ||
             (target.passwordIds.isNotEmpty() && password.isNotEmpty())
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun canFillFocus(target: AutofillTarget): Boolean =
+        target.focus?.canFill(username, password) ?: canFill(target)
 }
 
 internal sealed interface AutofillSnapshotResult {
@@ -67,7 +71,9 @@ internal object AutofillSnapshotReader {
         if (snapshot.optInt("version") != 1) return null
         val entries = snapshot.optJSONArray("entries") ?: return null
         if (target.domain != null && target.webTrust == AutofillWebTrustResult.UNVERIFIED) return emptyList()
-        return selectAutofillMatches(target.domain, target.webTrust) { domain ->
+        return selectAutofillMatches<AutofillCredential>(
+            target.domain, target.webTrust, canFillFocus = { it.canFillFocus(target) },
+        ) { domain ->
             (0 until entries.length()).mapNotNull { index ->
                 val entry = entries.optJSONObject(index) ?: return@mapNotNull null
                 val uuid = entry.optString("uuid").takeIf { it.isNotEmpty() } ?: return@mapNotNull null

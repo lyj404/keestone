@@ -35,7 +35,10 @@ class KeeStoneAutofillService : AutofillService() {
             return
         }
         val timeout = Runnable {
-            if (!cancellationSignal.isCanceled) callback.onSuccess(null)
+            if (!cancellationSignal.isCanceled) {
+                AutofillDiagnostics.record(this, "response=none reason=timeout")
+                callback.onSuccess(null)
+            }
             cancellationSignal.cancel()
         }
         main.postDelayed(timeout, 3500)
@@ -69,13 +72,14 @@ class KeeStoneAutofillService : AutofillService() {
 
     private fun responseFor(target: AutofillTarget, signal: CancellationSignal, inline: InlineSuggestionsRequest?): FillResponse? {
         AutofillDiagnostics.record(this, "fields username=${target.usernameIds.size} " +
-            "password=${target.passwordIds.size} hasDomain=${target.domain != null}")
+            "password=${target.passwordIds.size} hasDomain=${target.domain != null} focus=${target.focus?.name}")
         val verifiedTarget = if (target.domain != null) {
             val trust = AutofillWebTrust.verify(this, target.packageName, target.domain, signal)
             if (trust == AutofillWebTrustResult.UNVERIFIED) {
                 AutofillDiagnostics.record(this, "response=none reason=unverified-web-target")
                 return null
             }
+            AutofillDiagnostics.record(this, "web-verification result=${trust.name}")
             target.copy(webTrust = trust)
         } else target
         if (signal.isCanceled) return null
@@ -135,12 +139,13 @@ internal fun autofillResponse(
     matches: List<AutofillCredential>,
     inline: InlineSuggestionsRequest?,
 ): FillResponse {
-    val candidates = matches.take(10)
+    val candidates = matches.sortedByDescending { it.canFillFocus(target) }.take(10)
+    val focusedMatches = candidates.count { it.canFillFocus(target) }
     val response = FillResponse.Builder()
     val inlineLimit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inline?.maxSuggestionCount ?: 0 else 0
-    val entrySlots = (inlineLimit - 1).coerceAtLeast(0)
+    val inlinePlan = planAutofillInline(inlineLimit, focusedMatches)
     for ((index, credential) in candidates.withIndex()) {
-        val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && index < entrySlots) {
+        val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && index < inlinePlan.credentialCount) {
             AutofillInline.presentation(context, inline, index, credential.label)
         } else null
         val dataset = autofillDatasetBuilder(context, credential.label, chip)
@@ -153,8 +158,9 @@ internal fun autofillResponse(
         response.addDataset(dataset.setAuthentication(autofillPendingIntent(context, intent).intentSender).build())
     }
     val label = context.getString(R.string.autofill_select_entry)
-    val selectionChip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        AutofillInline.presentation(context, inline, minOf(candidates.size, entrySlots), label)
+    val pickerPosition = inlinePlan.pickerPosition
+    val selectionChip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pickerPosition != null) {
+        AutofillInline.presentation(context, inline, pickerPosition, label)
     } else null
     val selection = autofillDatasetBuilder(context, label, selectionChip)
     target.ids.forEach { selection.setValue(it, null) }
@@ -165,7 +171,8 @@ internal fun autofillResponse(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && target.passwordIds.isNotEmpty()) {
         response.setFillDialogTriggerIds(*target.passwordIds.toTypedArray())
     }
-    AutofillDiagnostics.record(context, "response=suggestions automatic=${candidates.size} manual=true")
+    AutofillDiagnostics.record(context, "response=suggestions automatic=${candidates.size} " +
+        "focusedMatches=$focusedMatches manual=true")
     return response.build()
 }
 

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:csv/csv.dart';
 import 'package:kpasslib/kpasslib.dart';
 
@@ -32,6 +34,7 @@ class _ColumnMapping {
   int username = -1;
   int protonEmail = -1;
   int protonType = -1;
+  int protonAutofillUrls = -1;
   int password = -1;
   int url = -1;
   int notes = -1;
@@ -81,15 +84,17 @@ class CsvService {
           idx >= 0 && idx < row.length ? row[idx].trim() : '';
 
       final username = cell(mapping.username);
+      final isProtonLogin = cell(mapping.protonType).toLowerCase() == 'login';
+      final url = cell(mapping.url);
       final entry = CsvEntry(
         title: cell(mapping.title),
-        username:
-            username.isEmpty &&
-                cell(mapping.protonType).toLowerCase() == 'login'
+        username: username.isEmpty && isProtonLogin
             ? cell(mapping.protonEmail)
             : username,
         password: cell(mapping.password),
-        url: cell(mapping.url),
+        url: isProtonLogin
+            ? _protonLoginUrls(url, cell(mapping.protonAutofillUrls))
+            : url,
         notes: cell(mapping.notes),
         group: mapping.group >= 0 ? cell(mapping.group) : null,
       );
@@ -113,6 +118,31 @@ class CsvService {
 
     log.i('CSV import: ${entries.length} entries parsed');
     return entries;
+  }
+
+  String _protonLoginUrls(String legacyUrls, String structuredUrls) {
+    Iterable<String> urls = legacyUrls.split(', ');
+    if (structuredUrls.isNotEmpty) {
+      try {
+        final rules = jsonDecode(structuredUrls);
+        if (rules is List &&
+            rules.every(
+              (rule) =>
+                  rule is Map && rule['url'] is String && rule['mode'] is int,
+            )) {
+          urls = rules
+              .where((rule) => (rule as Map)['mode'] == 0)
+              .map((rule) => (rule as Map)['url'] as String);
+        }
+      } on FormatException {
+        // The flat column is Proton's compatibility export of default rules.
+      }
+    }
+    return urls
+        .map((url) => url.trim())
+        .where((url) => url.isNotEmpty && !url.contains(RegExp(r'[\r\n;]')))
+        .toSet()
+        .join('; ');
   }
 
   /// Parse CSV content into rows, handling quoted fields with embedded delimiters.
@@ -432,6 +462,7 @@ class CsvService {
     })) {
       m.protonType = lowerHeaders.indexOf('type');
       m.protonEmail = lowerHeaders.indexOf('email');
+      m.protonAutofillUrls = lowerHeaders.indexOf('autofillurls');
     }
 
     for (int i = 0; i < lowerHeaders.length; i++) {

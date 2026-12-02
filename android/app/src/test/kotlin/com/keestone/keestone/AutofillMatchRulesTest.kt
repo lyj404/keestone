@@ -17,6 +17,25 @@ class AutofillMatchRulesTest {
         assertEquals(listOf(domain), matches(AutofillWebTrustResult.VERIFIED_APP, listOf(domain), listOf(packageName)))
     }
 
+    @Test fun verifiedWebViewFallsBackWhenWebsiteCredentialsOnlyFillTheOtherField() {
+        val usernameOnly = "account" to ""
+        val passwordOnly = "" to "test-password"
+
+        assertEquals(listOf(usernameOnly), focusedMatches(AutofillFocus.USERNAME, passwordOnly, usernameOnly))
+        assertEquals(listOf(passwordOnly), focusedMatches(AutofillFocus.PASSWORD, usernameOnly, passwordOnly))
+    }
+
+    @Test fun verifiedWebViewKeepsWebsiteMatchesWhenTheyFillTheFocusedField() {
+        val website = "website-user" to ""
+        val app = "app-user" to "test-password"
+        assertEquals(listOf(website), focusedMatches(AutofillFocus.USERNAME, website, app))
+    }
+
+    @Test fun verifiedWebViewKeepsOtherFieldWebsiteMatchesWhenNoPackageMatchCanFillFocus() {
+        val website = "" to "test-password"
+        assertEquals(listOf(website), focusedMatches(AutofillFocus.USERNAME, website, "" to "other-password"))
+    }
+
     @Test fun trustedBrowserUsesOnlyDomainMatches() {
         assertEquals(listOf(domain), matches(AutofillWebTrustResult.TRUSTED_BROWSER, listOf(domain), listOf(packageName)))
         assertTrue(matches(AutofillWebTrustResult.TRUSTED_BROWSER, emptyList(), listOf(packageName)).isEmpty())
@@ -35,6 +54,15 @@ class AutofillMatchRulesTest {
             listOf(packageName)
         })
     }
+
+    private fun focusedMatches(
+        focus: AutofillFocus,
+        website: Pair<String, String>,
+        app: Pair<String, String>,
+    ): List<Pair<String, String>> =
+        selectAutofillMatches<Pair<String, String>>(
+            domain, AutofillWebTrustResult.VERIFIED_APP, { (username, password) -> focus.canFill(username, password) },
+        ) { host -> listOf(if (host == null) app else website) }
 
     private fun matches(trust: AutofillWebTrustResult, domains: List<String>, packages: List<String>): List<String> =
         selectAutofillMatches(domain, trust) { host ->

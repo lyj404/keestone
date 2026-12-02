@@ -72,17 +72,38 @@ internal fun matchesAutofillTarget(token: String, packageName: String, domain: S
 
 internal enum class AutofillWebTrustResult { UNVERIFIED, TRUSTED_BROWSER, VERIFIED_APP }
 
+internal enum class AutofillFocus {
+    USERNAME, PASSWORD;
+
+    fun canFill(username: String, password: String): Boolean =
+        when (this) {
+            USERNAME -> username.isNotEmpty()
+            PASSWORD -> password.isNotEmpty()
+        }
+}
+
 internal fun <Credential> selectAutofillMatches(
     domain: String?,
     webTrust: AutofillWebTrustResult,
+    canFillFocus: (Credential) -> Boolean = { true },
     matches: (String?) -> List<Credential>,
 ): List<Credential> {
     if (domain == null) return matches(null)
     if (webTrust == AutofillWebTrustResult.UNVERIFIED) return emptyList()
     val domainMatches = matches(domain)
-    return if (domainMatches.isEmpty() && webTrust == AutofillWebTrustResult.VERIFIED_APP) {
-        matches(null)
-    } else domainMatches
+    if (webTrust == AutofillWebTrustResult.TRUSTED_BROWSER) return domainMatches
+    if (domainMatches.any(canFillFocus)) return domainMatches
+    val packageMatches = matches(null)
+    return if (domainMatches.isEmpty() || packageMatches.any(canFillFocus)) packageMatches else domainMatches
+}
+
+internal data class AutofillInlinePlan(val credentialCount: Int, val pickerPosition: Int?)
+
+internal fun planAutofillInline(limit: Int, focusedMatches: Int): AutofillInlinePlan {
+    if (limit <= 0) return AutofillInlinePlan(0, null)
+    val credentialSlots = if (limit == 1) 1 else limit - 1
+    val credentialCount = minOf(focusedMatches, credentialSlots)
+    return AutofillInlinePlan(credentialCount, credentialCount.takeIf { it < limit })
 }
 
 internal fun newAutofillRequestIdentity(): String = UUID.randomUUID().toString()

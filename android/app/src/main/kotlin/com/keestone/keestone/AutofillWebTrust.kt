@@ -6,6 +6,9 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.util.Base64
 import org.json.JSONArray
+import org.json.JSONException
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
@@ -21,9 +24,14 @@ internal object AutofillWebTrust {
     private const val FIREFOX = "A78B62A5165B4494B2FEAD9E76A280D22D937FEE6251AECE599446B2EA319B04"
 
     fun verify(context: Context, packageName: String, host: String, signal: CancellationSignal): AutofillWebTrustResult {
+        fun unverified(reason: String): AutofillWebTrustResult {
+            AutofillDiagnostics.record(context, "web-verification result=unverified reason=$reason")
+            return AutofillWebTrustResult.UNVERIFIED
+        }
         return try {
             val certificates = signingCertificates(context.packageManager, packageName)
-            if (certificates.isEmpty() || signal.isCanceled) return AutofillWebTrustResult.UNVERIFIED
+            if (signal.isCanceled) return unverified("cancelled")
+            if (certificates.isEmpty()) return unverified("no-signing-certificates")
             val trustedBrowser = when (packageName) {
                 "com.android.chrome" -> certificates.all {
                     Base64.encodeToString(MessageDigest.getInstance("SHA-512").digest(it), Base64.NO_WRAP) == CHROME
@@ -32,7 +40,7 @@ internal object AutofillWebTrust {
                 else -> null
             }
             if (trustedBrowser != null) {
-                return if (trustedBrowser) AutofillWebTrustResult.TRUSTED_BROWSER else AutofillWebTrustResult.UNVERIFIED
+                return if (trustedBrowser) AutofillWebTrustResult.TRUSTED_BROWSER else unverified("browser-signature")
             }
             val fingerprints = certificates.map(::sha256).toSet()
             val connection = URL("https", host, "/.well-known/assetlinks.json").openConnection() as HttpsURLConnection
@@ -40,26 +48,37 @@ internal object AutofillWebTrust {
             connection.readTimeout = NETWORK_TIMEOUT_MS
             connection.instanceFollowRedirects = false
             try {
-                if (connection.responseCode != 200 || signal.isCanceled) return AutofillWebTrustResult.UNVERIFIED
+                val status = connection.responseCode
+                if (signal.isCanceled) return unverified("cancelled")
+                if (status != 200) return unverified("asset-links-http status=$status")
                 val bytes = connection.inputStream.use { stream ->
                     val body = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(4096)
                     while (!signal.isCanceled) {
                         val read = stream.read(buffer)
                         if (read < 0) break
-                        if (body.size() + read > MAX_STATEMENT_BYTES) return AutofillWebTrustResult.UNVERIFIED
+                        if (body.size() + read > MAX_STATEMENT_BYTES) return unverified("asset-links-too-large")
                         body.write(buffer, 0, read)
                     }
                     body.toByteArray()
                 }
-                if (!signal.isCanceled &&
-                    permitsLoginSharing(JSONArray(String(bytes, Charsets.UTF_8)), packageName, fingerprints)
-                ) AutofillWebTrustResult.VERIFIED_APP else AutofillWebTrustResult.UNVERIFIED
+                if (signal.isCanceled) return unverified("cancelled")
+                if (permitsLoginSharing(JSONArray(String(bytes, Charsets.UTF_8)), packageName, fingerprints)) {
+                    AutofillWebTrustResult.VERIFIED_APP
+                } else unverified("asset-links-no-login-delegation")
             } finally {
                 connection.disconnect()
             }
+        } catch (_: PackageManager.NameNotFoundException) {
+            unverified("package-unavailable")
+        } catch (_: SocketTimeoutException) {
+            unverified("asset-links-timeout")
+        } catch (_: IOException) {
+            unverified("asset-links-network")
+        } catch (_: JSONException) {
+            unverified("asset-links-invalid-json")
         } catch (_: Exception) {
-            AutofillWebTrustResult.UNVERIFIED
+            unverified("verification-error")
         }
     }
 
