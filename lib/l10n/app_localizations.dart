@@ -3229,6 +3229,12 @@ abstract class AppLocalizations {
   /// **'打开 KeeStone'**
   String get autofillOpenApp;
 
+  /// No description provided for @autofillChooseEntry.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 KeeStone 条目'**
+  String get autofillChooseEntry;
+
   /// No description provided for @autofillUnlock.
   ///
   /// In zh, this message translates to:

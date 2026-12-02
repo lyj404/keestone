@@ -620,6 +620,7 @@
   "autofillNotDefault": "KeeStone 不是系统自动填充服务，点击设为默认。",
   "autofillIosHint": "在 iOS 上，请在 设置 → 密码 → 密码选项 中启用 KeeStone。",
   "autofillOpenApp": "打开 KeeStone",
+  "autofillChooseEntry": "选择 KeeStone 条目",
   "autofillUnlock": "解锁 KeeStone",
   "syncBackend": "同步后端",
   "syncBackendWebdav": "WebDAV",

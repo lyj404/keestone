@@ -20,15 +20,19 @@ internal object AutofillWebTrust {
     // Published by Mozilla at accounts.firefox.com/.well-known/assetlinks.json.
     private const val FIREFOX = "A78B62A5165B4494B2FEAD9E76A280D22D937FEE6251AECE599446B2EA319B04"
 
-    fun verify(context: Context, packageName: String, host: String, signal: CancellationSignal): Boolean {
+    fun verify(context: Context, packageName: String, host: String, signal: CancellationSignal): AutofillWebTrustResult {
         return try {
             val certificates = signingCertificates(context.packageManager, packageName)
-            if (certificates.isEmpty() || signal.isCanceled) return false
-            when (packageName) {
-                "com.android.chrome" -> return certificates.all {
+            if (certificates.isEmpty() || signal.isCanceled) return AutofillWebTrustResult.UNVERIFIED
+            val trustedBrowser = when (packageName) {
+                "com.android.chrome" -> certificates.all {
                     Base64.encodeToString(MessageDigest.getInstance("SHA-512").digest(it), Base64.NO_WRAP) == CHROME
                 }
-                "org.mozilla.firefox" -> return certificates.all { sha256(it) == FIREFOX }
+                "org.mozilla.firefox" -> certificates.all { sha256(it) == FIREFOX }
+                else -> null
+            }
+            if (trustedBrowser != null) {
+                return if (trustedBrowser) AutofillWebTrustResult.TRUSTED_BROWSER else AutofillWebTrustResult.UNVERIFIED
             }
             val fingerprints = certificates.map(::sha256).toSet()
             val connection = URL("https", host, "/.well-known/assetlinks.json").openConnection() as HttpsURLConnection
@@ -36,24 +40,26 @@ internal object AutofillWebTrust {
             connection.readTimeout = NETWORK_TIMEOUT_MS
             connection.instanceFollowRedirects = false
             try {
-                if (connection.responseCode != 200 || signal.isCanceled) return false
+                if (connection.responseCode != 200 || signal.isCanceled) return AutofillWebTrustResult.UNVERIFIED
                 val bytes = connection.inputStream.use { stream ->
                     val body = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(4096)
                     while (!signal.isCanceled) {
                         val read = stream.read(buffer)
                         if (read < 0) break
-                        if (body.size() + read > MAX_STATEMENT_BYTES) return false
+                        if (body.size() + read > MAX_STATEMENT_BYTES) return AutofillWebTrustResult.UNVERIFIED
                         body.write(buffer, 0, read)
                     }
                     body.toByteArray()
                 }
-                !signal.isCanceled && permitsLoginSharing(JSONArray(String(bytes, Charsets.UTF_8)), packageName, fingerprints)
+                if (!signal.isCanceled &&
+                    permitsLoginSharing(JSONArray(String(bytes, Charsets.UTF_8)), packageName, fingerprints)
+                ) AutofillWebTrustResult.VERIFIED_APP else AutofillWebTrustResult.UNVERIFIED
             } finally {
                 connection.disconnect()
             }
         } catch (_: Exception) {
-            false
+            AutofillWebTrustResult.UNVERIFIED
         }
     }
 
@@ -72,6 +78,12 @@ internal object AutofillWebTrust {
             }
         }
         return authorized.containsAll(fingerprints)
+    }
+
+    fun packageFingerprints(context: Context, packageName: String): Set<String> = try {
+        signingCertificates(context.packageManager, packageName).map(::sha256).toSet()
+    } catch (_: Exception) {
+        emptySet()
     }
 
     @Suppress("DEPRECATION")

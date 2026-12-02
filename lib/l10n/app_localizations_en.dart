@@ -1703,6 +1703,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autofillOpenApp => 'Open KeeStone';
 
   @override
+  String get autofillChooseEntry => 'Choose a KeeStone entry';
+
+  @override
   String get autofillUnlock => 'Unlock KeeStone';
 
   @override

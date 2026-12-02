@@ -2,4 +2,5 @@
 <resources>
     <string name="autofill_use_device_credential">使用锁屏密码</string>
     <string name="autofill_unlock_vault">解锁 KeeStone</string>
+    <string name="autofill_select_entry">选择 KeeStone 条目</string>
 </resources>

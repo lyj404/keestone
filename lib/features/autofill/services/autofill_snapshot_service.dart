@@ -69,7 +69,10 @@ class AutofillSnapshotService {
       return;
     }
 
-    final snapshot = buildSnapshot(service);
+    final snapshot = buildSnapshot(
+      service,
+      includeAndroidAssociations: Platform.isAndroid,
+    );
     if (snapshot.entries.isEmpty && Platform.isIOS) {
       await delete(reason: 'empty');
       return;
@@ -156,8 +159,18 @@ class AutofillSnapshotService {
 
   // ── Pure helpers ───────────────────────────────────────────────────────────
 
+  static final _numberedUrl = RegExp(r'^URL_[1-9][0-9]*$');
+  static final _applicationField = RegExp(r'^AndroidApp(_[1-9][0-9]*)?$');
+  static final _packageName = RegExp(
+    r'^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$',
+  );
+  static final _fingerprint = RegExp(r'^[0-9A-F]{64}$');
+
   @visibleForTesting
-  static AutofillSnapshot buildSnapshot(DatabaseService service) {
+  static AutofillSnapshot buildSnapshot(
+    DatabaseService service, {
+    bool includeAndroidAssociations = false,
+  }) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final entries = <AutofillSnapshotEntry>[];
     for (final entry in service.allEntries) {
@@ -168,8 +181,9 @@ class AutofillSnapshotService {
       final urlRaw = entry.fields['URL']?.text ?? '';
       if (password.isEmpty && username.isEmpty && title.isEmpty) continue;
       final tokens = AutofillMatcher.parseUrlField(urlRaw);
-      final domains = <String>[];
-      final packageIds = <String>[];
+      final domains = <String>{};
+      final packageIds = <String>{};
+      final packageSignatures = <String, Set<String>>{};
       for (final t in tokens) {
         if (t.isPackage) {
           packageIds.add(t.value);
@@ -177,14 +191,52 @@ class AutofillSnapshotService {
           domains.add(t.value);
         }
       }
+      if (includeAndroidAssociations) {
+        for (final field in entry.fields.entries) {
+          if (_numberedUrl.hasMatch(field.key)) {
+            domains.addAll(
+              AutofillMatcher.parseUrlField(field.value.text)
+                  .where((token) => !token.isPackage)
+                  .map((token) => token.value),
+            );
+          }
+          final application = _applicationField.firstMatch(field.key);
+          if (application == null) continue;
+          final packageId = field.value.text.trim();
+          if (!_packageName.hasMatch(packageId)) continue;
+          final suffix = application.group(1) ?? '';
+          final signature =
+              entry.fields['AndroidApp Signature$suffix']?.text.trim() ?? '';
+          if (signature.isEmpty) {
+            packageIds.add(packageId);
+          } else {
+            final fingerprints = packageSignatures.putIfAbsent(
+              packageId,
+              () => {},
+            );
+            fingerprints.addAll(
+              signature
+                  .split('##SIG##')
+                  .map(
+                    (value) => value.trim().replaceAll(':', '').toUpperCase(),
+                  )
+                  .where(_fingerprint.hasMatch),
+            );
+          }
+        }
+        packageIds.removeAll(packageSignatures.keys);
+      }
       entries.add(
         AutofillSnapshotEntry(
           uuid: entry.uuid.string,
           title: title,
           username: username,
           password: password,
-          domains: domains,
-          packageIds: packageIds,
+          domains: domains.toList(),
+          packageIds: packageIds.toList(),
+          packageSignatures: packageSignatures.map(
+            (id, values) => MapEntry(id, values.toList()),
+          ),
         ),
       );
     }

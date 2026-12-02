@@ -16,12 +16,14 @@ internal data class AutofillTarget(
     val domain: String?,
     val usernameIds: List<AutofillId>,
     val passwordIds: List<AutofillId>,
+    val webTrust: AutofillWebTrustResult = AutofillWebTrustResult.UNVERIFIED,
 ) {
     val ids get() = usernameIds + passwordIds
 
     fun toBundle() = Bundle().apply {
         putString("packageId", packageName)
         putString("domain", domain)
+        putString("webTrust", webTrust.name)
         putParcelableArrayList("usernameIds", ArrayList(usernameIds))
         putParcelableArrayList("passwordIds", ArrayList(passwordIds))
     }
@@ -33,7 +35,11 @@ internal data class AutofillTarget(
             val usernames = bundle.getParcelableArrayList<AutofillId>("usernameIds").orEmpty()
             val passwords = bundle.getParcelableArrayList<AutofillId>("passwordIds").orEmpty()
             if (usernames.isEmpty() && passwords.isEmpty()) return null
-            return AutofillTarget(packageName, bundle.getString("domain"), usernames, passwords)
+            val domain = bundle.getString("domain")
+            val trustName = bundle.getString("webTrust")
+            val webTrust = AutofillWebTrustResult.entries.firstOrNull { it.name == trustName }
+                ?: AutofillWebTrustResult.UNVERIFIED
+            return AutofillTarget(packageName, domain, usernames, passwords, webTrust)
         }
     }
 }
@@ -72,14 +78,16 @@ internal object AutofillTargetParser {
                 else -> listOf(focused)
             }
             val password = scope.filter { it.role == LoginField.PASSWORD }.singleOrNull()
-            val username = scope.filter { it.role == LoginField.USERNAME }.singleOrNull()
-                ?: scope.filter { it.role == LoginField.POSSIBLE_USERNAME }.singleOrNull()
-                    ?.takeIf { password != null && scope.none { field -> field.role == LoginField.USERNAME } }
+            val usernameScope = if (focused.web) scope else scope.filter { field ->
+                field.role != LoginField.POSSIBLE_USERNAME ||
+                    (password != null && field.parents.lastOrNull() === password.parents.lastOrNull())
+            }
+            val username = selectLoginUsername(usernameScope, Field::role)
             return when (focused.role) {
                 LoginField.USERNAME -> AutofillTarget(packageName, domain, listOf(focused.id), listOfNotNull(password?.id))
                 LoginField.PASSWORD -> AutofillTarget(packageName, domain, listOfNotNull(username?.id), listOf(focused.id))
-                LoginField.POSSIBLE_USERNAME -> if (username == focused && password != null) {
-                    AutofillTarget(packageName, domain, listOf(focused.id), listOf(password.id))
+                LoginField.LOGIN_IDENTIFIER, LoginField.POSSIBLE_USERNAME -> if (username == focused) {
+                    AutofillTarget(packageName, domain, listOf(focused.id), listOfNotNull(password?.id))
                 } else null
                 LoginField.OTHER -> null
             }
@@ -92,7 +100,9 @@ internal object AutofillTargetParser {
         for (parent in focused.parents.asReversed()) {
             val siblings = fields.filter { parent in it.parents }
             if (siblings.any { it.role == partner } ||
-                (partner == LoginField.USERNAME && siblings.any { it.role == LoginField.POSSIBLE_USERNAME })
+                (partner == LoginField.USERNAME && siblings.any {
+                    it.role == LoginField.LOGIN_IDENTIFIER || it.role == LoginField.POSSIBLE_USERNAME
+                })
             ) return siblings
         }
         return listOf(focused)
@@ -107,6 +117,10 @@ internal object AutofillTargetParser {
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD -> LoginField.PASSWORD
                 InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                 InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> LoginField.USERNAME
+                InputType.TYPE_TEXT_VARIATION_NORMAL,
+                InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT -> if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0) {
+                    LoginField.POSSIBLE_USERNAME
+                } else LoginField.OTHER
                 else -> LoginField.OTHER
             }
             InputType.TYPE_CLASS_NUMBER -> if (variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD) {

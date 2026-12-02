@@ -575,6 +575,7 @@
   "autofillNotDefault": "KeeStone is not the system autofill service. Tap to set it as default.",
   "autofillIosHint": "On iOS, enable KeeStone under Settings → Passwords → Password Options.",
   "autofillOpenApp": "Open KeeStone",
+  "autofillChooseEntry": "Choose a KeeStone entry",
   "autofillUnlock": "Unlock KeeStone",
   "syncBackend": "Sync Backend",
   "syncBackendWebdav": "WebDAV",

@@ -4,4 +4,5 @@
     <string name="autofill_auth_subtitle">验证身份以填充密码</string>
     <string name="autofill_use_device_credential">Use screen lock</string>
     <string name="autofill_unlock_vault">Unlock KeeStone</string>
+    <string name="autofill_select_entry">Choose a KeeStone entry</string>
 </resources>

@@ -1,6 +1,8 @@
 package com.keestone.keestone
 
 import android.content.Context
+import android.os.Build
+import androidx.annotation.RequiresApi
 import java.io.File
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -10,6 +12,11 @@ import org.json.JSONObject
 internal data class AutofillCredential(val uuid: String, val title: String, val username: String, val password: String) {
     val label: String
         get() = listOf(title, username).filter { it.isNotEmpty() }.joinToString(" — ").ifEmpty { "KeeStone" }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun canFill(target: AutofillTarget): Boolean =
+        (target.usernameIds.isNotEmpty() && username.isNotEmpty()) ||
+            (target.passwordIds.isNotEmpty() && password.isNotEmpty())
 }
 
 internal sealed interface AutofillSnapshotResult {
@@ -24,7 +31,8 @@ internal object AutofillSnapshotReader {
     private const val NONCE_BYTES = 12
     private const val TAG_BYTES = 16
 
-    fun query(context: Context, packageId: String, domain: String?, phase: String): AutofillSnapshotResult {
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun query(context: Context, target: AutofillTarget, phase: String, selectedUuid: String? = null): AutofillSnapshotResult {
         fun unavailable(state: String): AutofillSnapshotResult {
             AutofillDiagnostics.record(context, "snapshot phase=$phase state=$state matched=0")
             return AutofillSnapshotResult.Unavailable
@@ -44,7 +52,8 @@ internal object AutofillSnapshotReader {
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, bytes, header.size, NONCE_BYTES))
             val offset = header.size + NONCE_BYTES
             val clear = cipher.doFinal(bytes, offset, bytes.size - offset)
-            val matches = match(JSONObject(String(clear, Charsets.UTF_8)), packageId, domain)
+            val fingerprints = lazy { AutofillWebTrust.packageFingerprints(context, target.packageName) }
+            val matches = match(JSONObject(String(clear, Charsets.UTF_8)), target, selectedUuid, fingerprints)
                 ?: return unavailable("invalid-entries")
             AutofillDiagnostics.record(context, "snapshot phase=$phase state=readable matched=${matches.size}")
             AutofillSnapshotResult.Available(matches)
@@ -53,18 +62,32 @@ internal object AutofillSnapshotReader {
         }
     }
 
-    internal fun match(snapshot: JSONObject, packageId: String, domain: String?): List<AutofillCredential>? {
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun match(snapshot: JSONObject, target: AutofillTarget, selectedUuid: String?, fingerprints: Lazy<Set<String>>): List<AutofillCredential>? {
         if (snapshot.optInt("version") != 1) return null
         val entries = snapshot.optJSONArray("entries") ?: return null
-        return (0 until entries.length()).mapNotNull { index ->
-            val entry = entries.optJSONObject(index) ?: return@mapNotNull null
-            val tokens = entry.optJSONArray(if (domain == null) "packageIds" else "domains") ?: return@mapNotNull null
-            val matches = (0 until tokens.length()).any {
-                matchesAutofillTarget(tokens.optString(it), packageId, domain)
+        if (target.domain != null && target.webTrust == AutofillWebTrustResult.UNVERIFIED) return emptyList()
+        return selectAutofillMatches(target.domain, target.webTrust) { domain ->
+            (0 until entries.length()).mapNotNull { index ->
+                val entry = entries.optJSONObject(index) ?: return@mapNotNull null
+                val uuid = entry.optString("uuid").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                if (selectedUuid != null) {
+                    if (uuid != selectedUuid) return@mapNotNull null
+                } else {
+                    val signatures = if (domain == null) entry.optJSONObject("packageSignatures") else null
+                    val matches = if (signatures?.has(target.packageName) == true) {
+                        val stored = signatures.optJSONArray(target.packageName) ?: return@mapNotNull null
+                        val allowed = (0 until stored.length()).map { stored.optString(it) }.toSet()
+                        permitsAutofillSigners(allowed, fingerprints.value)
+                    } else {
+                        val tokens = entry.optJSONArray(if (domain == null) "packageIds" else "domains") ?: return@mapNotNull null
+                        (0 until tokens.length()).any { matchesAutofillTarget(tokens.optString(it), target.packageName, domain) }
+                    }
+                    if (!matches) return@mapNotNull null
+                }
+                AutofillCredential(uuid, entry.optString("title"), entry.optString("username"), entry.optString("password"))
+                    .takeIf { it.canFill(target) }
             }
-            if (!matches) return@mapNotNull null
-            val uuid = entry.optString("uuid").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            AutofillCredential(uuid, entry.optString("title"), entry.optString("username"), entry.optString("password"))
         }
     }
 }

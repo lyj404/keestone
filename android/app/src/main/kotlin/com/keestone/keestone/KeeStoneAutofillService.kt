@@ -16,6 +16,8 @@ import android.service.autofill.FillResponse
 import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.service.autofill.InlinePresentation
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import java.util.concurrent.Executors
@@ -37,6 +39,7 @@ class KeeStoneAutofillService : AutofillService() {
             cancellationSignal.cancel()
         }
         main.postDelayed(timeout, 3500)
+        val inline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
         worker.execute {
             if (cancellationSignal.isCanceled) return@execute
             val response = try {
@@ -44,7 +47,7 @@ class KeeStoneAutofillService : AutofillService() {
                 if (target == null) {
                     AutofillDiagnostics.record(this, "response=none reason=no-target")
                     null
-                } else responseFor(target, cancellationSignal)
+                } else responseFor(target, cancellationSignal, inline)
             } catch (_: RuntimeException) {
                 AutofillDiagnostics.record(this, "response=none reason=request-failed")
                 null
@@ -64,35 +67,44 @@ class KeeStoneAutofillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) = callback.onSuccess()
 
-    private fun responseFor(target: AutofillTarget, signal: CancellationSignal): FillResponse? {
+    private fun responseFor(target: AutofillTarget, signal: CancellationSignal, inline: InlineSuggestionsRequest?): FillResponse? {
         AutofillDiagnostics.record(this, "fields username=${target.usernameIds.size} " +
             "password=${target.passwordIds.size} hasDomain=${target.domain != null}")
-        val snapshot = AutofillSnapshotReader.query(this, target.packageName, target.domain, "request")
-        if (snapshot is AutofillSnapshotResult.Available && snapshot.matches.isEmpty()) {
-            AutofillDiagnostics.record(this, "response=none reason=no-candidates")
-            return null
-        }
-        if (target.domain != null && !AutofillWebTrust.verify(this, target.packageName, target.domain, signal)) {
-            AutofillDiagnostics.record(this, "response=none reason=unverified-web-target")
-            return null
-        }
+        val verifiedTarget = if (target.domain != null) {
+            val trust = AutofillWebTrust.verify(this, target.packageName, target.domain, signal)
+            if (trust == AutofillWebTrustResult.UNVERIFIED) {
+                AutofillDiagnostics.record(this, "response=none reason=unverified-web-target")
+                return null
+            }
+            target.copy(webTrust = trust)
+        } else target
         if (signal.isCanceled) return null
-        return when (snapshot) {
-            is AutofillSnapshotResult.Available -> autofillResponse(this, target, snapshot.matches)
-            AutofillSnapshotResult.Unavailable -> unlockResponse(target)
+        return when (val snapshot = AutofillSnapshotReader.query(this, verifiedTarget, "request")) {
+            is AutofillSnapshotResult.Available -> autofillResponse(this, verifiedTarget, snapshot.matches, inline)
+            AutofillSnapshotResult.Unavailable -> unlockResponse(verifiedTarget, inline)
         }
     }
 
-    private fun unlockResponse(target: AutofillTarget): FillResponse {
-        val intent = Intent(this, AutofillUnlockActivity::class.java).putExtra(AUTOFILL_TARGET, target.toBundle())
-        val menu = autofillPresentation(this, getString(R.string.autofill_unlock_vault))
+    @Suppress("DEPRECATION")
+    private fun unlockResponse(target: AutofillTarget, inline: InlineSuggestionsRequest?): FillResponse {
+        val intent = Intent(this, AutofillUnlockActivity::class.java)
+            .putExtra(AUTOFILL_TARGET, target.toBundle()).putExtra(AUTOFILL_MANUAL, false)
+        val label = getString(R.string.autofill_unlock_vault)
+        val menu = autofillPresentation(this, label)
+        val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            intent.putExtra(AUTOFILL_INLINE, inline)
+            AutofillInline.presentation(this, inline, 0, label)
+        } else null
         val builder = FillResponse.Builder()
         val ids = target.ids.toTypedArray()
         val sender = autofillPendingIntent(this, intent).intentSender
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            builder.setAuthentication(ids, sender, Presentations.Builder().setMenuPresentation(menu).build())
+            builder.setAuthentication(ids, sender, Presentations.Builder().setMenuPresentation(menu).apply {
+                chip?.let { setInlinePresentation(it) }
+            }.build())
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chip != null) {
+            builder.setAuthentication(ids, sender, menu, chip)
         } else {
-            @Suppress("DEPRECATION")
             builder.setAuthentication(ids, sender, menu)
         }
         AutofillDiagnostics.record(this, "response=unlock-vault")
@@ -102,6 +114,8 @@ class KeeStoneAutofillService : AutofillService() {
 
 internal const val AUTOFILL_TARGET = "autofillTarget"
 internal const val AUTOFILL_ENTRY = "autofillEntry"
+internal const val AUTOFILL_MANUAL = "autofillManual"
+internal const val AUTOFILL_INLINE = "autofillInline"
 
 internal fun autofillPendingIntent(context: Context, intent: Intent): PendingIntent {
     intent.data = Uri.fromParts("keestone-autofill", newAutofillRequestIdentity(), null)
@@ -115,30 +129,54 @@ internal fun autofillPresentation(context: Context, label: String) =
     }
 
 @RequiresApi(Build.VERSION_CODES.O)
-@Suppress("DEPRECATION")
-internal fun autofillResponse(context: Context, target: AutofillTarget, matches: List<AutofillCredential>): FillResponse? {
-    val candidates = matches.filter { credential ->
-        (target.usernameIds.isNotEmpty() && credential.username.isNotEmpty()) ||
-            (target.passwordIds.isNotEmpty() && credential.password.isNotEmpty())
-    }.take(10)
-    AutofillDiagnostics.record(context, "response=${if (candidates.isEmpty()) "none reason=no-candidates" else "suggestions"}")
-    if (candidates.isEmpty()) return null
+internal fun autofillResponse(
+    context: Context,
+    target: AutofillTarget,
+    matches: List<AutofillCredential>,
+    inline: InlineSuggestionsRequest?,
+): FillResponse {
+    val candidates = matches.take(10)
     val response = FillResponse.Builder()
-    for (credential in candidates) {
-        val menu = autofillPresentation(context, credential.label)
-        val dataset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Dataset.Builder(Presentations.Builder().setMenuPresentation(menu).setDialogPresentation(menu).build())
-        } else Dataset.Builder(menu)
-        // Only advertise fields for which this candidate actually has data.
+    val inlineLimit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inline?.maxSuggestionCount ?: 0 else 0
+    val entrySlots = (inlineLimit - 1).coerceAtLeast(0)
+    for ((index, credential) in candidates.withIndex()) {
+        val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && index < entrySlots) {
+            AutofillInline.presentation(context, inline, index, credential.label)
+        } else null
+        val dataset = autofillDatasetBuilder(context, credential.label, chip)
         if (credential.username.isNotEmpty()) target.usernameIds.forEach { dataset.setValue(it, null) }
         if (credential.password.isNotEmpty()) target.passwordIds.forEach { dataset.setValue(it, null) }
         val intent = Intent(context, AutofillAuthActivity::class.java)
             .putExtra(AUTOFILL_TARGET, target.toBundle())
             .putExtra(AUTOFILL_ENTRY, credential.uuid)
+            .putExtra(AUTOFILL_MANUAL, false)
         response.addDataset(dataset.setAuthentication(autofillPendingIntent(context, intent).intentSender).build())
     }
+    val label = context.getString(R.string.autofill_select_entry)
+    val selectionChip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        AutofillInline.presentation(context, inline, minOf(candidates.size, entrySlots), label)
+    } else null
+    val selection = autofillDatasetBuilder(context, label, selectionChip)
+    target.ids.forEach { selection.setValue(it, null) }
+    val selectionIntent = Intent(context, AutofillUnlockActivity::class.java)
+        .putExtra(AUTOFILL_TARGET, target.toBundle())
+        .putExtra(AUTOFILL_MANUAL, true)
+    response.addDataset(selection.setAuthentication(autofillPendingIntent(context, selectionIntent).intentSender).build())
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && target.passwordIds.isNotEmpty()) {
         response.setFillDialogTriggerIds(*target.passwordIds.toTypedArray())
     }
+    AutofillDiagnostics.record(context, "response=suggestions automatic=${candidates.size} manual=true")
     return response.build()
+}
+
+@Suppress("DEPRECATION")
+private fun autofillDatasetBuilder(context: Context, label: String, chip: InlinePresentation?): Dataset.Builder {
+    val menu = autofillPresentation(context, label)
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Dataset.Builder(Presentations.Builder().setMenuPresentation(menu).setDialogPresentation(menu).apply {
+            chip?.let { setInlinePresentation(it) }
+        }.build())
+    } else Dataset.Builder(menu).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chip != null) setInlinePresentation(chip)
+    }
 }

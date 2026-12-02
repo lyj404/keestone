@@ -74,13 +74,23 @@ class MainActivity : FlutterFragmentActivity() {
         autofillChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.keestone.keestone/autofill")
         autofillChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
-                "pendingVaultUnlock" -> result.success(unlockRequest?.takeIf(AutofillUnlockRequests::contains))
+                "pendingVaultUnlock" -> {
+                    val token = unlockRequest?.takeIf(AutofillUnlockRequests::contains)
+                    val selection = token?.let(AutofillUnlockRequests::selection)
+                    result.success(token?.let {
+                        mapOf("token" to it, "target" to selection?.targetLabel,
+                            "username" to selection?.username, "password" to selection?.password)
+                    })
+                }
                 "completeVaultUnlock" -> {
                     val token = call.argument<String>("token")
                     val ready = call.argument<Boolean>("ready") == true
                     if (token != null && token == unlockRequest) {
-                        unlockRequest = null
-                        if (AutofillUnlockRequests.complete(token, ready)) moveTaskToBack(true)
+                        val uuid = call.argument<String>("uuid")
+                        if (AutofillUnlockRequests.complete(token, ready, uuid)) {
+                            unlockRequest = null
+                            moveTaskToBack(true)
+                        }
                     }
                     result.success(null)
                 }

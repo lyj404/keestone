@@ -1654,6 +1654,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autofillOpenApp => '打开 KeeStone';
 
   @override
+  String get autofillChooseEntry => '选择 KeeStone 条目';
+
+  @override
   String get autofillUnlock => '解锁 KeeStone';
 
   @override

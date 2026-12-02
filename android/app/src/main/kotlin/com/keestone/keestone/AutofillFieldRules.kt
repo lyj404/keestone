@@ -12,7 +12,22 @@ internal fun autofillHost(value: String): String? = try {
     null
 }
 
-internal enum class LoginField { USERNAME, PASSWORD, POSSIBLE_USERNAME, OTHER }
+internal enum class LoginField { USERNAME, LOGIN_IDENTIFIER, PASSWORD, POSSIBLE_USERNAME, OTHER }
+
+internal fun <Field> selectLoginUsername(scope: List<Field>, role: (Field) -> LoginField): Field? {
+    val explicit = scope.filter { role(it) == LoginField.USERNAME }
+    if (explicit.isNotEmpty()) return explicit.singleOrNull()
+
+    val candidate = scope.singleOrNull {
+        val fieldRole = role(it)
+        fieldRole == LoginField.LOGIN_IDENTIFIER || fieldRole == LoginField.POSSIBLE_USERNAME
+    } ?: return null
+    val passwords = scope.count { role(it) == LoginField.PASSWORD }
+    return candidate.takeIf {
+        (passwords == 1 && scope.indexOf(it) < scope.indexOfFirst { field -> role(field) == LoginField.PASSWORD }) ||
+            (passwords == 0 && role(it) == LoginField.LOGIN_IDENTIFIER)
+    }
+}
 
 internal fun classifyLoginField(
     htmlTag: String?, attributes: Map<String, String>, hints: List<String>,
@@ -27,7 +42,7 @@ internal fun classifyLoginField(
         type in setOf("hidden", "search") || semantics.any {
             it in setOf("new-password", "newpassword", "newusername", "one-time-code", "otp", "smsotp", "smsotpcode")
         } || fieldNames.any {
-            it in setOf("otp", "onetimecode", "verificationcode", "smscode", "search", "searchbox",
+            it in setOf("otp", "otpcode", "totp", "totpcode", "onetimecode", "verificationcode", "smscode", "mfacode", "search", "searchbox",
                 "newpassword", "confirmpassword", "repeatpassword", "passwordconfirmation")
         }
     ) return LoginField.OTHER
@@ -39,14 +54,38 @@ internal fun classifyLoginField(
 
     if (type == "password" || nativeRole == LoginField.PASSWORD) return LoginField.PASSWORD
     if (htmlTag == null && nativeRole == LoginField.USERNAME) return LoginField.USERNAME
+    if ((htmlTag == "input" && type == "email") ||
+        (type in setOf("", "text", "email", "tel") && fieldNames.any {
+            it in setOf("username", "login", "loginid", "loginname", "userid")
+        })
+    ) return LoginField.LOGIN_IDENTIFIER
     if ((htmlTag == "input" && type in setOf("", "text", "email", "tel")) || fieldNames.any {
             it in setOf("username", "login", "loginid", "account", "accountid", "email", "emailaddress", "userid")
         }
     ) return LoginField.POSSIBLE_USERNAME
+    if (htmlTag == null && nativeRole == LoginField.POSSIBLE_USERNAME) return LoginField.POSSIBLE_USERNAME
     return LoginField.OTHER
 }
 
 internal fun matchesAutofillTarget(token: String, packageName: String, domain: String?): Boolean =
     if (domain == null) token == packageName else autofillHost(token) == domain
 
+internal enum class AutofillWebTrustResult { UNVERIFIED, TRUSTED_BROWSER, VERIFIED_APP }
+
+internal fun <Credential> selectAutofillMatches(
+    domain: String?,
+    webTrust: AutofillWebTrustResult,
+    matches: (String?) -> List<Credential>,
+): List<Credential> {
+    if (domain == null) return matches(null)
+    if (webTrust == AutofillWebTrustResult.UNVERIFIED) return emptyList()
+    val domainMatches = matches(domain)
+    return if (domainMatches.isEmpty() && webTrust == AutofillWebTrustResult.VERIFIED_APP) {
+        matches(null)
+    } else domainMatches
+}
+
 internal fun newAutofillRequestIdentity(): String = UUID.randomUUID().toString()
+
+internal fun permitsAutofillSigners(expected: Set<String>, current: Set<String>): Boolean =
+    current.isNotEmpty() && expected.containsAll(current)

@@ -85,7 +85,8 @@ class AutofillAuthActivity : AppCompatActivity() {
         val target = intent.getBundleExtra(AUTOFILL_TARGET)?.let(AutofillTarget::fromBundle)
             ?: return finishCancelled("missing-target")
         val uuid = intent.getStringExtra(AUTOFILL_ENTRY) ?: return finishCancelled("missing-selection")
-        val snapshot = AutofillSnapshotReader.query(this, target.packageName, target.domain, "authentication")
+        val selectedUuid = uuid.takeIf { intent.getBooleanExtra(AUTOFILL_MANUAL, false) }
+        val snapshot = AutofillSnapshotReader.query(this, target, "authentication", selectedUuid)
         val credential = (snapshot as? AutofillSnapshotResult.Available)?.matches?.firstOrNull { it.uuid == uuid }
             ?: return finishCancelled("candidate-unavailable")
         val usernames = target.usernameIds.takeIf { credential.username.isNotEmpty() }.orEmpty()

@@ -14,6 +14,7 @@ class AutofillSnapshotEntry {
   final String password;
   final List<String> domains;
   final List<String> packageIds;
+  final Map<String, List<String>> packageSignatures;
 
   const AutofillSnapshotEntry({
     required this.uuid,
@@ -22,6 +23,7 @@ class AutofillSnapshotEntry {
     required this.password,
     required this.domains,
     required this.packageIds,
+    this.packageSignatures = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -31,6 +33,7 @@ class AutofillSnapshotEntry {
     'password': password,
     'domains': domains,
     'packageIds': packageIds,
+    if (packageSignatures.isNotEmpty) 'packageSignatures': packageSignatures,
   };
 
   factory AutofillSnapshotEntry.fromJson(Map<String, dynamic> json) =>
@@ -40,8 +43,12 @@ class AutofillSnapshotEntry {
         username: json['username'] as String? ?? '',
         password: json['password'] as String? ?? '',
         domains: (json['domains'] as List?)?.cast<String>() ?? const [],
-        packageIds:
-            (json['packageIds'] as List?)?.cast<String>() ?? const [],
+        packageIds: (json['packageIds'] as List?)?.cast<String>() ?? const [],
+        packageSignatures:
+            (json['packageSignatures'] as Map<String, dynamic>?)?.map(
+              (key, value) => MapEntry(key, (value as List).cast<String>()),
+            ) ??
+            const {},
       );
 }
 
@@ -69,9 +76,11 @@ class AutofillSnapshot {
       AutofillSnapshot(
         version: json['version'] as int? ?? currentVersion,
         createdAt: json['createdAt'] as int? ?? 0,
-        entries: (json['entries'] as List?)
+        entries:
+            (json['entries'] as List?)
                 ?.map(
-                  (e) => AutofillSnapshotEntry.fromJson(e as Map<String, dynamic>),
+                  (e) =>
+                      AutofillSnapshotEntry.fromJson(e as Map<String, dynamic>),
                 )
                 .toList() ??
             const [],

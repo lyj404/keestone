@@ -65,6 +65,39 @@ void main() {
       expect(service.allEntries, hasLength(1));
     });
 
+    test('Android autofill reads KeePassDX associations and keeps signature constraints', () async {
+      await service.createDatabase('Test vault', 'test-password', databasePath);
+      final entry = service.createEntry(service.db!.root);
+      final fingerprint = List.filled(32, 'ab').join(':');
+      for (final field in {
+        'Title': 'Imported login',
+        'URL': 'https://example.com;androidapp://com.example.signed',
+        'URL_1': 'https://example.com/duplicate',
+        'URL_3': 'https://login.example.net/',
+        'AndroidApp': 'com.example.unsigned',
+        'AndroidApp_2': 'com.example.signed',
+        'AndroidApp Signature_2': fingerprint,
+        'AndroidApp_3': 'com.example.malformed',
+        'AndroidApp Signature_3': 'invalid fingerprint',
+      }.entries) {
+        entry.fields[field.key] = KdbxTextField.fromText(text: field.value);
+      }
+      final snapshot = AutofillSnapshotService.buildSnapshot(
+        service,
+        includeAndroidAssociations: true,
+      ).entries.single;
+      expect(snapshot.domains, ['example.com', 'login.example.net']);
+      expect(snapshot.packageIds, ['com.example.unsigned']);
+      expect(snapshot.toJson()['packageSignatures'], {
+        'com.example.signed': [fingerprint.replaceAll(':', '').toUpperCase()],
+        'com.example.malformed': <String>[],
+      });
+      expect(
+        AutofillSnapshotService.buildSnapshot(service).entries.single.domains,
+        ['example.com'],
+      );
+    });
+
     test('creates, indexes, searches, and closes a database', () async {
       await service.createDatabase('Test vault', 'test-password', databasePath);
       final root = service.db!.root;
