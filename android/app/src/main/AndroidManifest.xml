@@ -13,6 +13,11 @@
             android:excludeFromRecents="true"
             android:theme="@style/TranslucentTheme" />
         <activity
+            android:name=".AutofillUnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/TranslucentTheme" />
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
@@ -34,8 +39,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Autofill service: shares the Application process so it can call
-             the pre-warmed Flutter engine's method channel directly. -->
+        <!-- The Autofill service reads the snapshot in the application process. -->
         <service
             android:name=".KeeStoneAutofillService"
             android:exported="true"
@@ -59,6 +63,12 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <package android:name="com.android.chrome"/>
+        <package android:name="org.mozilla.firefox"/>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

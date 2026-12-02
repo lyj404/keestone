@@ -10,18 +10,23 @@ const _key = 'autofill_enabled';
 /// expected to be active; the app also writes an autofill credential snapshot
 /// (iOS) on unlock. Defaults to false until the user opts in from Settings.
 class AutofillEnabledNotifier extends StateNotifier<bool> {
-  static const _storage = SecureStorageHelper();
+  final SecureStorageHelper _storage;
+  bool _changedLocally = false;
+  late final Future<void> ready;
 
-  AutofillEnabledNotifier() : super(false) {
-    _load();
+  AutofillEnabledNotifier([this._storage = const SecureStorageHelper()])
+    : super(false) {
+    ready = _load();
   }
 
   Future<void> _load() async {
     final value = await _storage.read(key: _key);
+    if (!mounted || _changedLocally) return;
     state = value == 'true';
   }
 
   Future<void> setEnabled(bool enabled) async {
+    _changedLocally = true;
     state = enabled;
     await _storage.write(key: _key, value: enabled.toString());
   }

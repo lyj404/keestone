@@ -1,10 +1,10 @@
 package com.keestone.keestone
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
@@ -15,6 +15,39 @@ import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private var autofillChannel: MethodChannel? = null
+    private var unlockRequest: String? = null
+
+    private fun receiveAutofillUnlock(intent: Intent) {
+        val token = intent.getStringExtra(AUTOFILL_UNLOCK_REQUEST)
+        if (token == unlockRequest || !AutofillUnlockRequests.contains(token)) return
+        unlockRequest?.let { AutofillUnlockRequests.complete(it, false) }
+        unlockRequest = token
+        autofillChannel?.invokeMethod("vaultUnlockRequested", null)
+    }
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        receiveAutofillUnlock(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveAutofillUnlock(intent)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) unlockRequest?.let { AutofillUnlockRequests.complete(it, false) }
+        super.onDestroy()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        autofillChannel?.setMethodCallHandler(null)
+        autofillChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
 
     private fun isDefaultAutofillService(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
@@ -38,6 +71,22 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        autofillChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.keestone.keestone/autofill")
+        autofillChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pendingVaultUnlock" -> result.success(unlockRequest?.takeIf(AutofillUnlockRequests::contains))
+                "completeVaultUnlock" -> {
+                    val token = call.argument<String>("token")
+                    val ready = call.argument<Boolean>("ready") == true
+                    if (token != null && token == unlockRequest) {
+                        unlockRequest = null
+                        if (AutofillUnlockRequests.complete(token, ready)) moveTaskToBack(true)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.keestone.keestone/privacy",

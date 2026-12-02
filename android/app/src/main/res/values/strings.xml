@@ -2,4 +2,6 @@
 <resources>
     <string name="autofill_auth_title">KeeStone 自动填充</string>
     <string name="autofill_auth_subtitle">验证身份以填充密码</string>
+    <string name="autofill_use_device_credential">Use screen lock</string>
+    <string name="autofill_unlock_vault">Unlock KeeStone</string>
 </resources>

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -16,6 +17,7 @@ import '../data/autofill_matcher.dart';
 const _appGroupId = 'group.com.keestone.keestone';
 const _channel = MethodChannel('com.keestone.keestone/app_group');
 const _snapshotFileName = 'keestone_autofill_snapshot.bin';
+
 /// Android only: the AES key next to the snapshot file so the Kotlin
 /// AutofillService can decrypt it without going through the (often frozen)
 /// Dart engine. App-private directory, same uid — not readable by others.
@@ -38,9 +40,7 @@ class AutofillSnapshotService {
   /// Writes a fresh snapshot for the currently open [service].
   ///
   /// iOS: App Group container (read by the Credential Provider Extension).
-  /// Android: app files directory — the prewarmed autofill Flutter engine
-  /// runs in the same process and reads it from Dart directly, so no native
-  /// plumbing is needed.
+  /// Android: app files directory, read directly by the native autofill service.
   Future<void> writeFor(DatabaseService service) async {
     if (!service.isOpen) return;
     String? filePath;
@@ -49,7 +49,10 @@ class AutofillSnapshotService {
       try {
         containerPath = await _channel.invokeMethod<String>('getContainerPath');
       } catch (e) {
-        log.w('app_group.getContainerPath failed (iOS App Group not configured?)', error: e);
+        log.w(
+          'app_group.getContainerPath failed (iOS App Group not configured?)',
+          error: e,
+        );
         return;
       }
       if (containerPath == null) return;
@@ -60,20 +63,22 @@ class AutofillSnapshotService {
         filePath = _joinPath(dir.path, _snapshotFileName);
       } catch (e) {
         log.w('getApplicationSupportDirectory failed', error: e);
-        return;
+        rethrow;
       }
     } else {
       return;
     }
 
     final snapshot = buildSnapshot(service);
-    if (snapshot.entries.isEmpty) {
+    if (snapshot.entries.isEmpty && Platform.isIOS) {
       await delete(reason: 'empty');
       return;
     }
 
     try {
-      final clearText = Uint8List.fromList(utf8.encode(snapshot.toUtf8JsonString()));
+      final clearText = Uint8List.fromList(
+        utf8.encode(snapshot.toUtf8JsonString()),
+      );
       final key = await _getOrCreateKey();
       final cipher = AesGcm.with256bits();
       final secretKey = SecretKey(key);
@@ -88,11 +93,9 @@ class AutofillSnapshotService {
       } else {
         final file = File(filePath);
         await file.parent.create(recursive: true);
-        await file.writeAsBytes(wrapped, flush: true);
-        // Mirror the key to an app-private file so the Kotlin autofill
-        // service can decrypt the snapshot directly (no Dart involved).
         final keyFile = File(_joinPath(file.parent.path, _androidKeyFileName));
-        await keyFile.writeAsBytes(key, flush: true);
+        await _replaceAndroidFile(keyFile, key);
+        await _replaceAndroidFile(file, wrapped);
         log.i(
           '[Android Autofill] ${DateTime.now().toUtc().toIso8601String()} '
           'snapshot written entries=${snapshot.entries.length}',
@@ -100,37 +103,17 @@ class AutofillSnapshotService {
       }
     } catch (e, st) {
       log.e('Autofill snapshot write failed', error: e, stackTrace: st);
+      if (Platform.isAndroid) rethrow;
     }
   }
 
-  /// Loads and decrypts the snapshot for the prewarmed autofill engine on
-  /// Android (same process, same files dir). Returns null when missing,
-  /// unreadable or malformed — the caller falls back to "locked".
-  Future<AutofillSnapshot?> readForMatching() async {
-    if (!Platform.isAndroid) return null;
+  Future<void> _replaceAndroidFile(File destination, List<int> bytes) async {
+    final temporary = File('${destination.path}.tmp');
     try {
-      final dir = await getApplicationSupportDirectory();
-      final file = File(_joinPath(dir.path, _snapshotFileName));
-      if (!await file.exists()) return null;
-      final wrapped = await file.readAsBytes();
-      final combined = AutofillSnapshotFile.unwrap(wrapped);
-      if (combined == null) return null;
-      final key = await _getOrCreateKey();
-      final cipher = AesGcm.with256bits();
-      final secretBox = SecretBox.fromConcatenation(
-        combined,
-        nonceLength: cipher.nonceLength,
-        macLength: cipher.macAlgorithm.macLength,
-      );
-      final clearText = await cipher.decrypt(
-        secretBox,
-        secretKey: SecretKey(key),
-      );
-      final json = jsonDecode(utf8.decode(clearText)) as Map<String, dynamic>;
-      return AutofillSnapshot.fromJson(json);
-    } catch (e) {
-      log.w('Autofill snapshot read failed', error: e);
-      return null;
+      await temporary.writeAsBytes(bytes, flush: true);
+      await temporary.rename(destination.path);
+    } finally {
+      if (await temporary.exists()) await temporary.delete();
     }
   }
 
@@ -138,7 +121,9 @@ class AutofillSnapshotService {
   Future<void> delete({String reason = 'disabled'}) async {
     try {
       if (Platform.isIOS) {
-        final containerPath = await _channel.invokeMethod<String>('getContainerPath');
+        final containerPath = await _channel.invokeMethod<String>(
+          'getContainerPath',
+        );
         if (containerPath == null) return;
         await _channel.invokeMethod('deleteFile', {
           'path': _joinPath(containerPath, _snapshotFileName),
@@ -150,6 +135,10 @@ class AutofillSnapshotService {
         if (hadSnapshot) await file.delete();
         final keyFile = File(_joinPath(dir.path, _androidKeyFileName));
         if (await keyFile.exists()) await keyFile.delete();
+        for (final path in [file.path, keyFile.path]) {
+          final temporary = File('$path.tmp');
+          if (await temporary.exists()) await temporary.delete();
+        }
         log.i(
           '[Android Autofill] ${DateTime.now().toUtc().toIso8601String()} '
           'snapshot cleanup reason=$reason result=${hadSnapshot ? 'deleted' : 'missing'}',
@@ -188,16 +177,22 @@ class AutofillSnapshotService {
           domains.add(t.value);
         }
       }
-      entries.add(AutofillSnapshotEntry(
-        uuid: entry.uuid.string,
-        title: title,
-        username: username,
-        password: password,
-        domains: domains,
-        packageIds: packageIds,
-      ));
+      entries.add(
+        AutofillSnapshotEntry(
+          uuid: entry.uuid.string,
+          title: title,
+          username: username,
+          password: password,
+          domains: domains,
+          packageIds: packageIds,
+        ),
+      );
     }
-    return AutofillSnapshot(version: AutofillSnapshot.currentVersion, createdAt: now, entries: entries);
+    return AutofillSnapshot(
+      version: AutofillSnapshot.currentVersion,
+      createdAt: now,
+      entries: entries,
+    );
   }
 
   Future<Uint8List> _getOrCreateKey() async {
@@ -220,3 +215,8 @@ class AutofillSnapshotService {
 
   static final _random = Random.secure();
 }
+
+final autofillSnapshotServiceProvider = Provider<AutofillSnapshotService?>(
+  (ref) =>
+      Platform.isAndroid || Platform.isIOS ? AutofillSnapshotService() : null,
+);

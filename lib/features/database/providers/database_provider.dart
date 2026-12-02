@@ -54,6 +54,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
   String? _currentWebDavProfileId;
   SyncAuditReport? _lastSyncAuditReport;
   Future<bool>? _saveInFlight;
+  Future<void> _autofillSnapshotQueue = Future.value();
   int _session = 0;
 
   DatabaseNotifier(this._ref) : super(const AsyncValue.data(null)) {
@@ -62,6 +63,15 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
         _ref.read(isDirtyProvider.notifier).state = isDirty;
       });
     };
+    if (_ref.read(autofillSnapshotServiceProvider) != null) {
+      _ref.listen(autofillEnabledProvider, (previous, enabled) {
+        if (enabled) {
+          _maybeWriteAutofillSnapshot();
+        } else {
+          unawaited(_maybeDeleteAutofillSnapshot(reason: 'disabled'));
+        }
+      });
+    }
   }
 
   DatabaseService get _service => _ref.read(databaseServiceProvider);
@@ -595,7 +605,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     // closing (instead of keeping a half-linked session) makes the next open
     // re-establish sync state cleanly.
     if (previousPath != null && previousPath != newPath && _service.isOpen) {
-      _finishClose();
+      await _finishClose();
     }
   }
 
@@ -625,7 +635,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       }
     }
     final discardedDirty = _service.isOpen && _service.isDirty;
-    _finishClose();
+    await _finishClose();
     return discardedDirty;
   }
 
@@ -699,7 +709,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       }
     }
 
-    _finishClose(clearLastOpened: false);
+    final cleanup = _finishClose(clearLastOpened: false);
     if (target != null && path != null && bytes.isNotEmpty) {
       unawaited(
         _uploadEncryptedBytes(
@@ -714,6 +724,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     if (localSaveError != null) {
       _ref.read(lastLockErrorProvider.notifier).state = localSaveError;
     }
+    await cleanup;
   }
 
   Future<bool> resumePendingUpload(RecentFile file) async {
@@ -810,7 +821,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     ]);
   }
 
-  void _finishClose({bool clearLastOpened = true}) {
+  Future<void> _finishClose({bool clearLastOpened = true}) {
     ++_session;
     _saveInFlight = null;
     _service.close();
@@ -821,7 +832,9 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     _ref.read(activeEntryProvider.notifier).state = null;
     _ref.read(openedFromCloudProvider.notifier).state = false;
     _ref.read(syncStateProvider.notifier).state = SyncState.idle;
-    _maybeDeleteAutofillSnapshot(reason: clearLastOpened ? 'close' : 'lock');
+    final cleanup = _maybeDeleteAutofillSnapshot(
+      reason: clearLastOpened ? 'close' : 'lock',
+    );
     if (clearLastOpened) {
       unawaited(_ref.read(recentFilesServiceProvider).clearLastOpenedFile());
     }
@@ -829,31 +842,56 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     _ref.read(autoSaveProvider.notifier).cancelTimer();
     _ref.read(syncServiceProvider).clearCache();
     _ref.invalidate(recentFilesProvider);
+    return cleanup;
   }
 
   void _maybeWriteAutofillSnapshot() {
-    // The snapshot feeds the iOS Credential Provider Extension (App Group
-    // container) and the Android prewarmed autofill engine (app files dir —
-    // a separate Dart isolate that cannot see this engine's open database).
-    // On other platforms writeFor is a no-op but we skip the work entirely
-    // here to avoid overhead on every save.
-    if (!Platform.isIOS && !Platform.isAndroid) return;
-    if (!_ref.read(autofillEnabledProvider)) return;
-    unawaited(
-      AutofillSnapshotService().writeFor(_service).catchError((e, st) {
-        log.w('Autofill snapshot write failed', error: e, stackTrace: st);
-      }),
+    unawaited(prepareAutofillSnapshot());
+  }
+
+  /// Refreshes the snapshot before Android resumes a pending fill request.
+  Future<bool> prepareAutofillSnapshot() async {
+    final snapshots = _ref.read(autofillSnapshotServiceProvider);
+    final database = state.asData?.value;
+    final session = _session;
+    bool isCurrent() =>
+        mounted &&
+        session == _session &&
+        identical(database, state.asData?.value) &&
+        _ref.read(autofillEnabledProvider);
+    if (snapshots == null || database == null || !isCurrent()) return false;
+
+    var published = false;
+    await _queueAutofillSnapshotOperation('write', () async {
+      if (!isCurrent()) return;
+      await snapshots.writeFor(_service);
+      published = true;
+    });
+    return published && isCurrent();
+  }
+
+  Future<void> _maybeDeleteAutofillSnapshot({required String reason}) {
+    final snapshots = _ref.read(autofillSnapshotServiceProvider);
+    if (snapshots == null) return Future.value();
+    return _queueAutofillSnapshotOperation(
+      'delete',
+      () => snapshots.delete(reason: reason),
     );
   }
 
-  void _maybeDeleteAutofillSnapshot({required String reason}) {
-    // Always attempt cleanup on lock/close so a stale snapshot can never
-    // outlive the session even if the user later disables autofill.
-    unawaited(
-      AutofillSnapshotService().delete(reason: reason).catchError((e, st) {
-        log.w('Autofill snapshot delete failed', error: e, stackTrace: st);
-      }),
-    );
+  Future<void> _queueAutofillSnapshotOperation(
+    String operation,
+    Future<void> Function() action,
+  ) {
+    return _autofillSnapshotQueue = _autofillSnapshotQueue
+        .then((_) => action())
+        .catchError((Object error, StackTrace stackTrace) {
+          log.w(
+            'Autofill snapshot $operation failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        });
   }
 
   Future<void> reloadFromCloud() async {
@@ -1007,9 +1045,10 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
         force: force,
       );
     }(),
-    _S3Target(:final config) => _ref
-        .read(s3SyncServiceProvider)
-        .uploadDatabase(config, bytes, expected: expected, force: force),
+    _S3Target(:final config) =>
+      _ref
+          .read(s3SyncServiceProvider)
+          .uploadDatabase(config, bytes, expected: expected, force: force),
   };
 }
 

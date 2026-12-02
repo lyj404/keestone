@@ -25,7 +25,6 @@ import '../../../core/services/log_export_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../autofill/providers/autofill_provider.dart';
 import '../../autofill/services/autofill_control.dart';
-import '../../autofill/services/autofill_snapshot_service.dart';
 import '../../database/providers/database_provider.dart';
 import '../../autotype/providers/autotype_provider.dart';
 import '../../autotype/services/autotype_native.dart';
@@ -661,13 +660,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               Switch.adaptive(
                 value: enabled,
                 onChanged: (v) async {
+                  ref.read(databaseProvider.notifier);
                   await ref.read(autofillEnabledProvider.notifier).setEnabled(v);
-                  final snapshots = AutofillSnapshotService();
-                  if (v) {
-                    await snapshots.writeFor(ref.read(databaseServiceProvider));
-                  } else {
-                    await snapshots.delete();
-                  }
                 },
               ),
             ],
