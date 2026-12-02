@@ -13,6 +13,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kpasslib/kpasslib.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/clipboard_utils.dart';
 import '../../../core/widgets/confirm_dialogs.dart';
@@ -25,6 +26,7 @@ import '../../../core/widgets/attachments_section.dart';
 import '../../../core/services/background_service.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../entry/widgets/custom_fields_editor.dart';
 import '../../entry/widgets/username_suggest_field.dart';
 import '../../database/data/database_service.dart'
     show DatabaseService, SyncAuditChange, SyncAuditReport;

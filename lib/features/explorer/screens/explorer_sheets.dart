@@ -14,6 +14,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   final _passwordCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final List<CustomFieldDraft> _customFields = [];
   final List<String> _tags = [];
   bool _obscure = true;
   KdbxEntry? _entry;
@@ -55,6 +56,9 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     for (final ctrl in _templateFieldCtrls.values) {
       ctrl.dispose();
     }
+    for (final field in _customFields) {
+      field.dispose();
+    }
     super.dispose();
   }
 
@@ -70,20 +74,8 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     });
   }
 
-  /// True when [key] is one of the five standard form fields (already shown
-  /// as dedicated inputs); template-only fields get their own controllers.
-  bool _isStandardField(String key) =>
-      key == 'Title' ||
-      key == 'UserName' ||
-      key == 'Password' ||
-      key == 'URL' ||
-      key == 'Notes';
-
   TextEditingController _templateCtrl(String key) {
-    return _templateFieldCtrls.putIfAbsent(
-      key,
-      () => TextEditingController(),
-    );
+    return _templateFieldCtrls.putIfAbsent(key, () => TextEditingController());
   }
 
   Widget _templateFieldInput(TemplateField field, AppLocalizations l10n) {
@@ -95,9 +87,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
       decoration: InputDecoration(
         labelText: field.label(l10n),
         prefixIcon: Icon(
-          obscure
-              ? Icons.lock_outline_rounded
-              : Icons.text_fields_rounded,
+          obscure ? Icons.lock_outline_rounded : Icons.text_fields_rounded,
           size: 20,
         ),
       ),
@@ -233,7 +223,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                   // Template-only fields (standard keys use the inputs below)
                   for (final field
                       in _template?.fields ?? const <TemplateField>[])
-                    if (!_isStandardField(field.key)) ...[
+                    if (!AppConstants.standardKeys.contains(field.key)) ...[
                       _templateFieldInput(field, l10n),
                       const SizedBox(height: 12),
                     ],
@@ -306,6 +296,8 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                       prefixIcon: const Icon(Icons.note_outlined),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  CustomFieldsEditor(fields: _customFields),
                   // Tags
                   if (_tags.isNotEmpty) ...[
                     const SizedBox(height: 12),
@@ -433,6 +425,17 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
 
   void _save() {
     if (_entry == null) return;
+    final templateFields = _template?.fields ?? const <TemplateField>[];
+    final fieldError = validateCustomFieldNames(
+      _customFields,
+      AppLocalizations.of(context)!,
+      templateKeys: templateFields.map((field) => field.key),
+    );
+    if (fieldError != null) {
+      showToast(context, fieldError, isError: true);
+      return;
+    }
+
     _entry!.fields['Title'] = KdbxTextField.fromText(text: _titleCtrl.text);
     _entry!.fields['UserName'] = KdbxTextField.fromText(
       text: _usernameCtrl.text,
@@ -444,14 +447,17 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     _entry!.fields['URL'] = KdbxTextField.fromText(text: _urlCtrl.text);
     _entry!.fields['Notes'] = KdbxTextField.fromText(text: _notesCtrl.text);
     // Template-only fields become custom fields on the entry.
-    for (final field in _template?.fields ?? const <TemplateField>[]) {
-      if (_isStandardField(field.key)) continue;
+    for (final field in templateFields) {
+      if (AppConstants.standardKeys.contains(field.key)) continue;
       final value = _templateFieldCtrls[field.key]?.text ?? '';
       if (value.isEmpty) continue;
       _entry!.fields[field.key] = KdbxTextField.fromText(
         text: value,
         protected: field.protected,
       );
+    }
+    for (final field in _customFields) {
+      _entry!.fields[field.name] = field.toKdbxField();
     }
     _entry!.tags = _tags.isEmpty ? null : List.from(_tags);
     _saved = true;

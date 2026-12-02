@@ -21,6 +21,7 @@ import '../../database/providers/database_provider.dart';
 import '../../explorer/providers/explorer_provider.dart';
 import '../../totp/data/totp_service.dart';
 import '../../totp/widgets/totp_edit_sheet.dart';
+import '../widgets/custom_fields_editor.dart';
 import '../widgets/username_suggest_field.dart';
 
 part 'entry_edit_sections.dart';
@@ -35,31 +36,6 @@ class EntryEditScreen extends ConsumerStatefulWidget {
   ConsumerState<EntryEditScreen> createState() => _EntryEditScreenState();
 }
 
-class _CustomFieldData {
-  String originalKey;
-  final TextEditingController nameCtrl;
-  final TextEditingController valueCtrl;
-  final FocusNode nameFocus;
-  bool protected;
-  bool obscure;
-
-  _CustomFieldData({
-    required this.originalKey,
-    required String name,
-    required String value,
-    this.protected = false,
-  }) : nameCtrl = TextEditingController(text: name),
-       valueCtrl = TextEditingController(text: value),
-       nameFocus = FocusNode(),
-       obscure = protected;
-
-  void dispose() {
-    nameCtrl.dispose();
-    valueCtrl.dispose();
-    nameFocus.dispose();
-  }
-}
-
 class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   final _formKey = GlobalKey<FormState>();
   final _titleCtrl = TextEditingController();
@@ -67,7 +43,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   final _passwordCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
-  final List<_CustomFieldData> _customFields = [];
+  final List<CustomFieldDraft> _customFields = [];
   final List<String> _tags = [];
   bool _isEdit = false;
   KdbxEntry? _entry;
@@ -108,7 +84,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   /// root listener on mobile) cannot trigger a mid-edit lock, and remember
   /// there are unsaved changes for the back-navigation guard.
   void _onFormChanged() {
-    _hasChanges = true;
+    if (!_hasChanges) setState(() => _hasChanges = true);
     ref.read(autoLockProvider.notifier).resetTimer();
     ref.read(autoSaveProvider.notifier).resetTimer();
   }
@@ -186,14 +162,12 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   void _loadCustomFields(KdbxEntry entry) {
     for (final e in entry.fields.entries) {
       if (AppConstants.isInternalField(e.key)) continue;
-      final field = _CustomFieldData(
+      final field = CustomFieldDraft(
         originalKey: e.key,
         name: e.key,
         value: e.value.text,
         protected: e.value is ProtectedTextField,
       );
-      field.nameCtrl.addListener(_onFormChanged);
-      field.valueCtrl.addListener(_onFormChanged);
       _customFields.add(field);
     }
   }
@@ -449,10 +423,15 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
                 ],
               ),
               // Custom fields
-              if (_entry != null) ...[
-                const SizedBox(height: 12),
-                _buildCustomFieldsSection(colorScheme, l10n),
-              ],
+              const SizedBox(height: 12),
+              _SectionCard(
+                children: [
+                  CustomFieldsEditor(
+                    fields: _customFields,
+                    onChanged: _onFormChanged,
+                  ),
+                ],
+              ),
               // Tags
               if (_entry != null) ...[
                 const SizedBox(height: 12),
@@ -484,21 +463,10 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
 
     // Validate custom field names BEFORE creating a new entry so a failed
     // save never leaves a blank draft entry behind for auto-save to persist.
-    final names = <String>{};
-    for (final f in _customFields) {
-      final name = f.nameCtrl.text.trim();
-      if (name.isEmpty) {
-        showToast(context, l10n.fieldNameEmpty, isError: true);
-        return;
-      }
-      if (AppConstants.isInternalField(name)) {
-        showToast(context, l10n.fieldNameReserved(name), isError: true);
-        return;
-      }
-      if (!names.add(name)) {
-        showToast(context, l10n.fieldNameDuplicate(name), isError: true);
-        return;
-      }
+    final fieldError = validateCustomFieldNames(_customFields, l10n);
+    if (fieldError != null) {
+      showToast(context, fieldError, isError: true);
+      return;
     }
 
     // Create entry on demand for new entries (deferred from _loadEntry, Bug #2 fix).
@@ -545,7 +513,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
 
     // Save custom fields. TOTP internals (TimeOtp-*) are owned by TotpService
     // and must survive this cleanup.
-    final currentKeys = names;
+    final currentKeys = _customFields.map((field) => field.name).toSet();
     final keysToRemove = entry.fields.keys
         .where(
           (k) => !AppConstants.isInternalField(k) && !currentKeys.contains(k),
@@ -557,17 +525,12 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
 
     // Remove old keys first (separate pass to avoid data loss on field rename swaps)
     for (final f in _customFields) {
-      final name = f.nameCtrl.text.trim();
-      if (f.originalKey.isNotEmpty && f.originalKey != name) {
+      if (f.originalKey.isNotEmpty && f.originalKey != f.name) {
         entry.fields.remove(f.originalKey);
       }
     }
     for (final f in _customFields) {
-      final name = f.nameCtrl.text.trim();
-      entry.fields[name] = KdbxTextField.fromText(
-        text: f.valueCtrl.text,
-        protected: f.protected,
-      );
+      entry.fields[f.name] = f.toKdbxField();
     }
 
     // Save tags
