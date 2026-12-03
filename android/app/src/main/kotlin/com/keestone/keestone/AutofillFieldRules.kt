@@ -14,6 +14,26 @@ internal fun autofillHost(value: String): String? = try {
 
 internal enum class LoginField { USERNAME, LOGIN_IDENTIFIER, PASSWORD, POSSIBLE_USERNAME, OTHER }
 
+internal data class AutofillWebScope<Node>(
+    val document: Node? = null,
+    val host: String? = null,
+    val scheme: String? = null,
+    val form: Node? = null,
+) {
+    fun descend(node: Node, tag: String?, webHost: String?, webScheme: String?): AutofillWebScope<Node> {
+        val frame = tag == "iframe" || tag == "frame" || tag == "fencedframe"
+        val scope = if (webHost.isNullOrBlank()) {
+            if (frame) AutofillWebScope() else this
+        } else {
+            val normalizedHost = autofillHost(webHost)
+            val repeatsFormOrigin = !frame && tag != "html" && (form != null || tag == "form") &&
+                scheme == "https" && webScheme == scheme && normalizedHost != null && normalizedHost == host
+            if (repeatsFormOrigin) this else AutofillWebScope(node, normalizedHost, webScheme)
+        }
+        return if (tag == "form") scope.copy(form = node) else scope
+    }
+}
+
 internal fun <Field> selectLoginUsername(scope: List<Field>, role: (Field) -> LoginField): Field? {
     val explicit = scope.filter { role(it) == LoginField.USERNAME }
     if (explicit.isNotEmpty()) return explicit.singleOrNull()
@@ -27,6 +47,17 @@ internal fun <Field> selectLoginUsername(scope: List<Field>, role: (Field) -> Lo
         (passwords == 1 && scope.indexOf(it) < scope.indexOfFirst { field -> role(field) == LoginField.PASSWORD }) ||
             (passwords == 0 && role(it) == LoginField.LOGIN_IDENTIFIER)
     }
+}
+
+internal fun <Field> isFormlessLoginUsername(
+    focused: Field,
+    peers: List<Field>,
+    role: (Field) -> LoginField,
+    sameContainer: (Field, Field) -> Boolean,
+): Boolean {
+    val siblings = peers.filter { sameContainer(focused, it) }
+    return siblings.count { role(it) == LoginField.PASSWORD } == 1 &&
+        selectLoginUsername(siblings, role) == focused
 }
 
 internal fun classifyLoginField(

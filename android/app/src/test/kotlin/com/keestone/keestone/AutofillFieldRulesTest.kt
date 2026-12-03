@@ -84,6 +84,62 @@ class AutofillFieldRulesTest {
         assertEquals(LoginField.OTHER, html("id" to "otpcode"))
     }
 
+    @Test fun formlessUsernameRequiresAnUnambiguousPasswordSibling() {
+        val username = TestField(LoginField.POSSIBLE_USERNAME, "login")
+        val password = TestField(LoginField.PASSWORD, "login")
+        fun canFill(vararg peers: TestField) =
+            isFormlessLoginUsername(username, peers.toList(), TestField::role) { focused, peer ->
+                focused.container == peer.container
+            }
+
+        assertTrue(canFill(username, password))
+        assertFalse(canFill(username))
+        assertFalse(canFill(username, password.copy(container = "other")))
+        assertFalse(canFill(password, username))
+        assertFalse(canFill(username, password, password.copy()))
+        assertFalse(canFill(username, username.copy(), password))
+    }
+
+    @Test fun repeatedHttpsMetadataKeepsBothFieldsInTheSameForm() {
+        val document = AutofillWebScope<String>().descend("document", "html", "example.com", "https")
+        val form = document.descend("login-form", "form", "example.com", "https")
+        val username = form.descend("username", "input", "EXAMPLE.COM.", "https")
+        val password = form.descend("password", "input", "example.com", "https")
+
+        assertEquals("document", username.document)
+        assertEquals("login-form", username.form)
+        assertEquals(username, password)
+        assertEquals(form, form.descend("wrapper", "div", null, null))
+        assertEquals("login-form", AutofillWebScope<String>()
+            .descend("login-form", "form", "example.com", "https")
+            .descend("password", "input", "example.com", "https").form)
+    }
+
+    @Test fun webFormBoundariesKeepDifferentOriginsFramesAndFormsSeparate() {
+        val document = AutofillWebScope<String>().descend("document", "html", "example.com", "https")
+        val form = document.descend("login-form", "form", null, null)
+
+        for (separate in listOf(
+            form.descend("foreign-field", "input", "other.example", "https"),
+            form.descend("insecure-field", "input", "example.com", "http"),
+            form.descend("unknown-scheme", "input", "example.com", null),
+            form.descend("same-origin-frame", "iframe", "example.com", "https"),
+            form.descend("nested-document", "html", "example.com", "https"),
+        )) {
+            assertFalse(form.document == separate.document)
+            assertNull(separate.form)
+        }
+        val unknownFrame = form.descend("unknown-frame", "iframe", null, null)
+        assertNull(unknownFrame.descend("child", "input", null, null).document)
+        val otherForm = document.descend("other-form", "form", "example.com", "https")
+        assertFalse(form.form == otherForm.form)
+        val outsideForm = document.descend("unrelated-field", "input", "example.com", "https")
+        assertFalse(outsideForm.document == form.document)
+        assertNull(outsideForm.form)
+    }
+
+    private data class TestField(val role: LoginField, val container: String)
+
     @Test fun signedApplicationRequiresAllCurrentSigners() {
         assertTrue(permitsAutofillSigners(setOf("old", "current"), setOf("current")))
         assertFalse(permitsAutofillSigners(setOf("old"), setOf("current")))
