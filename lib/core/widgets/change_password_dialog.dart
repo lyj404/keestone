@@ -66,6 +66,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
     final brightness = Theme.of(context).brightness;
 
     return AlertDialog(
+      scrollable: true,
       title: Row(
         children: [
           Container(
