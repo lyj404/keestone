@@ -19,6 +19,7 @@ internal data class AutofillTarget(
     val focus: AutofillFocus?,
     val webTrust: AutofillWebTrustResult = AutofillWebTrustResult.UNVERIFIED,
     val requestId: String? = null,
+    val standaloneNativeUsername: Boolean = false,
 ) {
     val ids get() = usernameIds + passwordIds
 
@@ -28,6 +29,7 @@ internal data class AutofillTarget(
         putString("focus", focus?.name)
         putString("webTrust", webTrust.name)
         putString("requestId", requestId)
+        putBoolean("standaloneNativeUsername", standaloneNativeUsername)
         putParcelableArrayList("usernameIds", ArrayList(usernameIds))
         putParcelableArrayList("passwordIds", ArrayList(passwordIds))
     }
@@ -45,7 +47,10 @@ internal data class AutofillTarget(
             val trustName = bundle.getString("webTrust")
             val webTrust = AutofillWebTrustResult.entries.firstOrNull { it.name == trustName }
                 ?: AutofillWebTrustResult.UNVERIFIED
-            return AutofillTarget(packageName, domain, usernames, passwords, focus, webTrust, bundle.getString("requestId"))
+            return AutofillTarget(
+                packageName, domain, usernames, passwords, focus, webTrust,
+                bundle.getString("requestId"), bundle.getBoolean("standaloneNativeUsername"),
+            )
         }
     }
 }
@@ -121,6 +126,11 @@ internal object AutofillTargetParser {
                     AutofillTarget(
                         packageName, domain, listOf(focused.id), listOfNotNull(password?.id), AutofillFocus.USERNAME,
                     )
+                } else if (isStandaloneNativeUsername(focused.role, focused.web, scope.size)) {
+                    AutofillTarget(
+                        packageName, null, listOf(focused.id), emptyList(), AutofillFocus.USERNAME,
+                        standaloneNativeUsername = true,
+                    )
                 } else {
                     diagnostic("username-scope fields=${usernameScope.size} " +
                         "passwords=${scope.count { it.role == LoginField.PASSWORD }}")
@@ -164,6 +174,7 @@ internal object AutofillTargetParser {
             InputType.TYPE_CLASS_NUMBER -> if (variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
                 LoginField.PASSWORD
             } else LoginField.OTHER
+            InputType.TYPE_CLASS_PHONE -> LoginField.POSSIBLE_USERNAME
             else -> LoginField.OTHER
         }
     }

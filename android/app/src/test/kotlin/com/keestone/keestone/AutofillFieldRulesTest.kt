@@ -75,6 +75,40 @@ class AutofillFieldRulesTest {
         assertEquals(generic, selectLoginUsername(listOf(generic, password)) { it })
     }
 
+    @Test fun nativeCombinedEmailAndPhoneIdsIdentifyAnAccountField() {
+        for (id in listOf("email_or_phone", "phone_or_email", "email_or_phone_number")) {
+            val role = classifyLoginField(null, emptyMap(), emptyList(), LoginField.POSSIBLE_USERNAME, id)
+            assertEquals(LoginField.LOGIN_IDENTIFIER, selectLoginUsername(listOf(role)) { it })
+        }
+        assertEquals(
+            LoginField.OTHER,
+            classifyLoginField(null, emptyMap(), listOf("smsOTPCode"), LoginField.POSSIBLE_USERNAME, "email_or_phone"),
+        )
+        assertEquals(LoginField.POSSIBLE_USERNAME, html("name" to "email_or_phone"))
+    }
+
+    @Test fun standaloneNativeUsernameFallbackExcludesWebAndNonLoginFields() {
+        assertTrue(isStandaloneNativeUsername(LoginField.POSSIBLE_USERNAME, web = false, scopeSize = 1))
+        assertFalse(isStandaloneNativeUsername(LoginField.POSSIBLE_USERNAME, web = true, scopeSize = 1))
+        assertFalse(isStandaloneNativeUsername(LoginField.POSSIBLE_USERNAME, web = false, scopeSize = 2))
+        assertFalse(isStandaloneNativeUsername(LoginField.OTHER, web = false, scopeSize = 1))
+        assertFalse(isStandaloneNativeUsername(LoginField.PASSWORD, web = false, scopeSize = 1))
+    }
+
+    @Test fun standaloneNativeUsernameNeedsAPackageMatchOrAnExplicitAutofillRequest() {
+        val packageName = "com.facebook.katana"
+        fun canOffer(binding: String, userRequested: Boolean = false) = canOfferAutofill(
+            standaloneNativeUsername = true, userRequested = userRequested,
+            hasMatches = matchesAutofillTarget(binding, packageName, domain = null),
+        )
+
+        assertTrue(canOffer(packageName))
+        assertFalse(canOffer("com.example.app"))
+        assertFalse(canOffer("facebook.com"))
+        assertTrue(canOffer("com.example.app", userRequested = true))
+        assertTrue(canOfferAutofill(standaloneNativeUsername = false, userRequested = false, hasMatches = false))
+    }
+
     @Test fun weakUsernameMustPrecedeThePasswordAndOtpNamesAreExcluded() {
         val generic = LoginField.POSSIBLE_USERNAME
         val password = LoginField.PASSWORD

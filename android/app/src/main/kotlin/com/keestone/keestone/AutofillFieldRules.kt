@@ -60,6 +60,12 @@ internal fun <Field> isFormlessLoginUsername(
         selectLoginUsername(siblings, role) == focused
 }
 
+internal fun isStandaloneNativeUsername(role: LoginField, web: Boolean, scopeSize: Int): Boolean =
+    !web && role == LoginField.POSSIBLE_USERNAME && scopeSize == 1
+
+internal fun canOfferAutofill(standaloneNativeUsername: Boolean, userRequested: Boolean, hasMatches: Boolean): Boolean =
+    !standaloneNativeUsername || userRequested || hasMatches
+
 internal fun classifyLoginField(
     htmlTag: String?, attributes: Map<String, String>, hints: List<String>,
     nativeRole: LoginField, resourceId: String?,
@@ -86,6 +92,9 @@ internal fun classifyLoginField(
     if (type == "password" || nativeRole == LoginField.PASSWORD) return LoginField.PASSWORD
     if (htmlTag == null && nativeRole == LoginField.USERNAME) return LoginField.USERNAME
     if ((htmlTag == "input" && type == "email") ||
+        (htmlTag == null && fieldNames.any {
+            it in setOf("emailorphone", "phoneoremail", "emailorphonenumber", "phonenumberoremail")
+        }) ||
         (type in setOf("", "text", "email", "tel") && fieldNames.any {
             it in setOf("username", "login", "loginid", "loginname", "userid")
         })

@@ -39,7 +39,9 @@ class KeeStoneAutofillService : AutofillService() {
         val context = request.fillContexts.lastOrNull()
         val inline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
         val inlineSlots = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inline?.maxSuggestionCount ?: 0 else 0
-        diagnostic("request received contexts=${request.fillContexts.size} inlineRequested=${inline != null} inlineSlots=$inlineSlots")
+        val userRequested = request.flags and FillRequest.FLAG_MANUAL_REQUEST != 0
+        diagnostic("request received contexts=${request.fillContexts.size} inlineRequested=${inline != null} " +
+            "inlineSlots=$inlineSlots userRequested=$userRequested")
         if (context == null) {
             callback.onSuccess(null)
             diagnostic("response submitted empty=true reason=no-context")
@@ -71,7 +73,7 @@ class KeeStoneAutofillService : AutofillService() {
                 diagnostic("request target package=${packageName ?: "unknown"} " +
                     "focusChanged=${focusChanged ?: "unknown"}")
                 AutofillTargetParser.parse(context, ::diagnostic)?.let {
-                    responseFor(it.copy(requestId = requestId), cancellationSignal, inline)
+                    responseFor(it.copy(requestId = requestId), cancellationSignal, inline, userRequested)
                 }
             } catch (_: RuntimeException) {
                 diagnostic("response=none reason=request-failed")
@@ -108,9 +110,12 @@ class KeeStoneAutofillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) = callback.onSuccess()
 
-    private fun responseFor(target: AutofillTarget, signal: CancellationSignal, inline: InlineSuggestionsRequest?): FillResponse? {
+    private fun responseFor(
+        target: AutofillTarget, signal: CancellationSignal, inline: InlineSuggestionsRequest?, userRequested: Boolean,
+    ): FillResponse? {
         AutofillDiagnostics.record(this, "fields username=${target.usernameIds.size} " +
-            "password=${target.passwordIds.size} hasDomain=${target.domain != null} focus=${target.focus?.name}", target.requestId)
+            "password=${target.passwordIds.size} hasDomain=${target.domain != null} focus=${target.focus?.name} " +
+            "standaloneNativeUsername=${target.standaloneNativeUsername}", target.requestId)
         val verifiedTarget = if (target.domain != null) {
             val trust = AutofillWebTrust.verify(this, target.packageName, target.domain, signal, target.requestId)
             if (trust == AutofillWebTrustResult.UNVERIFIED) {
@@ -121,7 +126,13 @@ class KeeStoneAutofillService : AutofillService() {
             target.copy(webTrust = trust)
         } else target
         if (signal.isCanceled) return null
-        return when (val snapshot = AutofillSnapshotReader.query(this, verifiedTarget, "request")) {
+        val snapshot = AutofillSnapshotReader.query(this, verifiedTarget, "request")
+        val hasMatches = snapshot is AutofillSnapshotResult.Available && snapshot.matches.isNotEmpty()
+        if (!canOfferAutofill(target.standaloneNativeUsername, userRequested, hasMatches)) {
+            AutofillDiagnostics.record(this, "response=none reason=standalone-username-without-package-match", target.requestId)
+            return null
+        }
+        return when (snapshot) {
             is AutofillSnapshotResult.Available -> autofillResponse(this, verifiedTarget, snapshot.matches, inline)
             AutofillSnapshotResult.Unavailable -> unlockResponse(verifiedTarget, inline)
         }
