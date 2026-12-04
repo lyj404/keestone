@@ -80,6 +80,26 @@ void main() {
         await tester.tap(find.text('Add Entry'));
         await tester.pumpAndSettle();
       } else {
+        expect(find.text('Login'), findsOneWidget);
+        final title = find.widgetWithText(TextField, 'Title');
+        await tester.enterText(title, 'Example entry');
+        await tester.tap(find.text('Choose Template'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Secure Note'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(TextField, 'Note Content'), findsOneWidget);
+
+        await tester.tap(find.text('Choose Template'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Login'));
+        await tester.pumpAndSettle();
+        expect(find.text('Login'), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'Note Content'), findsNothing);
+        expect(
+          tester.widget<TextField>(title).controller!.text,
+          'Example entry',
+        );
+
         await tester.tap(find.text('Choose Template'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Secure Note'));

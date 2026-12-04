@@ -1,4 +1,3 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kpasslib/kpasslib.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,8 +30,7 @@ class EntryTemplate {
 TemplateField _standard(String key, String Function(AppLocalizations) label) =>
     TemplateField(key: key, label: label);
 
-/// Built-in templates shown in the new-entry flow. `login` is the implicit
-/// default (the plain form) and is not listed as a picker option.
+/// Built-in templates shown in the new-entry flow, starting with the default.
 final builtInTemplates = <EntryTemplate>[
   EntryTemplate(
     id: 'login',
@@ -183,14 +181,10 @@ String templateDisplayName(EntryTemplate template, AppLocalizations l10n) {
   return template.id;
 }
 
-/// Shows the template picker and returns the chosen template (never null —
-/// dismissing without choosing returns the default login template).
-Future<EntryTemplate> pickTemplate(
-  BuildContext context,
-  WidgetRef ref,
-) async {
+/// Shows the template picker and returns null if dismissed without a choice.
+Future<EntryTemplate?> pickTemplate(BuildContext context) {
   final l10n = AppLocalizations.of(context)!;
-  final chosen = await showModalBottomSheet<EntryTemplate>(
+  return showModalBottomSheet<EntryTemplate>(
     context: context,
     useSafeArea: true,
     builder: (sheetContext) => SafeArea(
@@ -198,7 +192,7 @@ Future<EntryTemplate> pickTemplate(
         shrinkWrap: true,
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          for (final template in builtInTemplates.skip(1))
+          for (final template in builtInTemplates)
             ListTile(
               leading: Icon(templateIcon(template.icon)),
               title: Text(templateDisplayName(template, l10n)),
@@ -208,7 +202,6 @@ Future<EntryTemplate> pickTemplate(
       ),
     ),
   );
-  return chosen ?? builtInTemplates.first;
 }
 
 IconData templateIcon(KdbxIcon icon) => switch (icon) {

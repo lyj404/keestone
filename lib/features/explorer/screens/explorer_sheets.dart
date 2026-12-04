@@ -63,14 +63,16 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   }
 
   Future<void> _chooseTemplate() async {
-    final template = await pickTemplate(context, ref);
-    if (!mounted) return;
+    final template = await pickTemplate(context);
+    if (!mounted || template == null) return;
+    final next = template.id == 'login' ? null : template;
+    if (next == _template) return;
     setState(() {
       for (final ctrl in _templateFieldCtrls.values) {
         ctrl.dispose();
       }
       _templateFieldCtrls.clear();
-      _template = template.id == 'login' ? null : template;
+      _template = next;
     });
   }
 
