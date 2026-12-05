@@ -159,7 +159,7 @@ enum AutoTypeChannel {
         var id = EventHotKeyID()
         guard GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                 EventParamType(typeEventHotKeyID), nil,
-                                ByteCount(MemoryLayout<EventHotKeyID>.size), nil, &id) == noErr,
+                                MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
               id.signature == OSType(0x4B53544E), AutoTypeChannel.hotkeyID != 0,
               id.id == AutoTypeChannel.hotkeyID else {
           return OSStatus(eventNotHandledErr)

@@ -14,14 +14,16 @@
 // SendInput and reported back to Dart over the "keestone/autotype" channel.
 class AutoTypeWindow {
  public:
-  static bool Initialize(flutter::BinaryMessenger* messenger, HWND picker);
+  static bool Initialize(flutter::BinaryMessenger* messenger);
   static void Shutdown();
+  static bool HandlePickerMessage(MSG* message);
 
   AutoTypeWindow(const AutoTypeWindow&) = delete;
   AutoTypeWindow& operator=(const AutoTypeWindow&) = delete;
 
  private:
   AutoTypeWindow() = default;
+  ~AutoTypeWindow();
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam,
                                   LPARAM lParam);
@@ -35,9 +37,10 @@ class AutoTypeWindow {
   bool TypeText(const std::string& text);
   bool SetHotkey(const flutter::EncodableValue* arguments);
 
+  class Picker;
+  std::unique_ptr<Picker> picker_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   HWND hwnd_ = nullptr;
-  HWND picker_ = nullptr;
   int hotkey_id_ = 0;
   UINT hotkey_key_ = 0;
   UINT hotkey_modifiers_ = 0;

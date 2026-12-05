@@ -37,7 +37,7 @@ class EntryEditScreen extends ConsumerStatefulWidget {
 }
 
 class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
-  final _formKey = GlobalKey<FormState>();
+  final _scrollController = ScrollController();
   final _titleCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
@@ -46,6 +46,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   final List<CustomFieldDraft> _customFields = [];
   final List<String> _tags = [];
   bool _isEdit = false;
+  bool _showTitleError = false;
   KdbxEntry? _entry;
   bool _wasDirtyBeforeCreate = false;
   KdbxGroup? _targetGroup;
@@ -177,6 +178,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     // If creating a new entry was abandoned, permanently discard the draft
     // (do not soft-delete into recycle bin).
     if (!_saved && !_isEdit && _entry != null) {
@@ -219,8 +221,8 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
           ],
         ),
         body: Form(
-          key: _formKey,
           child: ListView(
+            controller: _scrollController,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               // Basic info card
@@ -228,8 +230,16 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
                 children: [
                   TextFormField(
                     controller: _titleCtrl,
+                    onChanged: (value) {
+                      if (_showTitleError && value.trim().isNotEmpty) {
+                        setState(() => _showTitleError = false);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: l10n.title,
+                      errorText: _showTitleError
+                          ? l10n.entryTitleRequired
+                          : null,
                       prefixIcon: const Icon(Icons.title_rounded),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
@@ -458,6 +468,11 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   }
 
   void _save() {
+    if (!_isEdit && _titleCtrl.text.trim().isEmpty) {
+      setState(() => _showTitleError = true);
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      return;
+    }
     final service = ref.read(databaseServiceProvider);
     final l10n = AppLocalizations.of(context)!;
 
@@ -471,9 +486,13 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
 
     // Create entry on demand for new entries (deferred from _loadEntry, Bug #2 fix).
     if (!_isEdit && _entry == null) {
-      if (_targetGroup == null) return;
+      final target = service.db?.getGroup(uuid: _targetGroup?.uuid);
+      if (target == null) {
+        showToast(context, l10n.entryGroupUnavailable, isError: true);
+        return;
+      }
       _wasDirtyBeforeCreate = service.isDirty;
-      _entry = service.createEntry(_targetGroup!);
+      _entry = service.createEntry(target);
     }
     var entry = _entry;
     if (entry == null) return;

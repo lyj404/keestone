@@ -1420,6 +1420,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get entryNoLongerExists => '该条目在当前打开的数据库中已不存在，修改未保存。';
 
   @override
+  String get entryTitleRequired => '请输入标题。';
+
+  @override
+  String get entryGroupUnavailable => '目标分组已不可用。';
+
+  @override
   String get closeUnsavedTitle => '数据库有未保存更改';
 
   @override

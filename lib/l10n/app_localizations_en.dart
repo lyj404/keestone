@@ -1465,6 +1465,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'This entry no longer exists in the open database. Your changes were not saved.';
 
   @override
+  String get entryTitleRequired => 'Enter a title.';
+
+  @override
+  String get entryGroupUnavailable =>
+      'The destination group is no longer available.';
+
+  @override
   String get closeUnsavedTitle => 'Unsaved database changes';
 
   @override

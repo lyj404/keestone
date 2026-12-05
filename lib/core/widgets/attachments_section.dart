@@ -14,26 +14,36 @@ import 'toast.dart';
 
 /// Displays entry attachments with optional add/delete/download actions.
 class AttachmentsSection extends StatelessWidget {
-  final KdbxEntry entry;
-  final DatabaseService service;
+  final KdbxEntry? entry;
+  final DatabaseService? service;
+  final Map<String, Uint8List>? _draft;
   final bool readOnly;
   final VoidCallback? onChanged;
 
   const AttachmentsSection({
     super.key,
-    required this.entry,
-    required this.service,
+    required KdbxEntry this.entry,
+    required DatabaseService this.service,
     this.readOnly = false,
     this.onChanged,
-  });
+  }) : _draft = null;
+
+  const AttachmentsSection.draft({
+    super.key,
+    required Map<String, Uint8List> files,
+    required this.onChanged,
+  }) : _draft = files,
+       entry = null,
+       service = null,
+       readOnly = false;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final brightness = Theme.of(context).brightness;
     final colorScheme = Theme.of(context).colorScheme;
-    final binaries = service.db?.binaries;
-    final attachments = entry.binaries.entries.toList();
+    final binaries = service?.db?.binaries;
+    final attachments = _draft?.keys.toList() ?? entry!.binaries.keys.toList();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -67,18 +77,18 @@ class AttachmentsSection extends StatelessWidget {
                   ),
                 ),
               _AttachmentTile(
-                name: attachments[i].key,
-                binaryRef: attachments[i].value,
-                binaries: binaries,
-                readOnly: readOnly,
-                onDownload: () => _downloadAttachment(
-                  context,
-                  attachments[i].key,
-                  attachments[i].value,
-                ),
+                name: attachments[i],
+                size:
+                    (_draft?[attachments[i]] ??
+                            binaries
+                                ?.getByRef(entry!.binaries[attachments[i]]!)
+                                ?.data)
+                        ?.length ??
+                    0,
+                onDownload: () => _downloadAttachment(context, attachments[i]),
                 onDelete: readOnly
                     ? null
-                    : () => _deleteAttachment(context, attachments[i].key),
+                    : () => _deleteAttachment(context, attachments[i]),
               ),
             ],
           if (!readOnly) ...[
@@ -113,40 +123,43 @@ class AttachmentsSection extends StatelessWidget {
 
   Future<void> _addAttachment(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
+    final db = service?.db;
     try {
       final file = await FilePicker.pickFile();
       if (file == null) return;
       final bytes = await file.readAsBytes();
+      if (!context.mounted) return;
 
-      final db = service.db;
-      if (db == null) return;
-
-      final binary = PlainBinary(data: bytes, compressed: true);
-      final ref = db.binaries.add(binary);
-      entry.binaries[file.name] = ref;
-      service.markDirty();
-      if (context.mounted) showToast(context, l10n.attachmentAdded);
+      final draft = _draft;
+      if (draft != null) {
+        draft[file.name] = bytes;
+      } else {
+        if (db == null || !identical(service?.db, db)) return;
+        final binary = PlainBinary(data: bytes, compressed: true);
+        entry!.binaries[file.name] = db.binaries.add(binary);
+        service!.markDirty();
+      }
+      showToast(context, l10n.attachmentAdded);
       onChanged?.call();
     } catch (e) {
       log.e('Add attachment failed', error: e);
     }
   }
 
-  Future<void> _downloadAttachment(
-    BuildContext context,
-    String name,
-    BinaryReference ref,
-  ) async {
+  Future<void> _downloadAttachment(BuildContext context, String name) async {
     final l10n = AppLocalizations.of(context)!;
-    final binaries = service.db?.binaries;
-    if (binaries == null) return;
-    final data = binaries.getByRef(ref);
-    if (data == null) return;
+    final binaryRef = entry?.binaries[name];
+    final bytes =
+        _draft?[name] ??
+        (binaryRef == null
+            ? null
+            : service?.db?.binaries.getByRef(binaryRef)?.data);
+    if (bytes == null) return;
 
     try {
       final savePath = await FilePicker.saveFile(
         fileName: name,
-        bytes: Uint8List.fromList(data.data),
+        bytes: Uint8List.fromList(bytes),
       );
       if (savePath == null) return;
       if (context.mounted) showToast(context, l10n.attachmentSaved);
@@ -174,11 +187,18 @@ class AttachmentsSection extends StatelessWidget {
               visualDensity: VisualDensity.compact,
             ),
             onPressed: () {
-              entry.binaries.remove(name);
-              service.markDirty();
+              final draft = _draft;
+              if (draft != null) {
+                draft.remove(name);
+              } else {
+                entry!.binaries.remove(name);
+                service!.markDirty();
+              }
               Navigator.pop(ctx);
-              if (context.mounted) showToast(context, l10n.attachmentDeleted);
-              onChanged?.call();
+              if (context.mounted) {
+                showToast(context, l10n.attachmentDeleted);
+                onChanged?.call();
+              }
             },
             child: ButtonLabel(l10n.delete),
           ),
@@ -190,17 +210,13 @@ class AttachmentsSection extends StatelessWidget {
 
 class _AttachmentTile extends StatelessWidget {
   final String name;
-  final BinaryReference binaryRef;
-  final KdbxBinaries? binaries;
-  final bool readOnly;
+  final int size;
   final VoidCallback? onDownload;
   final VoidCallback? onDelete;
 
   const _AttachmentTile({
     required this.name,
-    required this.binaryRef,
-    required this.binaries,
-    required this.readOnly,
+    required this.size,
     this.onDownload,
     this.onDelete,
   });
@@ -208,8 +224,6 @@ class _AttachmentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final data = binaries?.getByRef(binaryRef);
-    final size = data?.data.length ?? 0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),

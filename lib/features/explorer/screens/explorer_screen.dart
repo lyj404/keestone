@@ -29,7 +29,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../entry/widgets/custom_fields_editor.dart';
 import '../../entry/widgets/username_suggest_field.dart';
 import '../../database/data/database_service.dart'
-    show DatabaseService, SyncAuditChange, SyncAuditReport;
+    show SyncAuditChange, SyncAuditReport;
 import '../../database/providers/database_provider.dart';
 import '../../favorite/data/favorite_service.dart';
 import '../../favorite/widgets/favorites_view.dart';

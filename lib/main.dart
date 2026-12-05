@@ -17,7 +17,6 @@ import 'core/providers/global_container.dart';
 import 'features/autofill/services/autofill_method_handler.dart';
 import 'features/autotype/providers/autotype_provider.dart';
 import 'features/autotype/services/autotype_native.dart';
-import 'features/autotype/widgets/autotype_entry_picker.dart';
 import 'core/utils/clipboard_utils.dart';
 import 'core/utils/legacy_migration.dart';
 import 'core/utils/logger.dart';
@@ -129,7 +128,7 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
   bool _trayInitialized = false;
   bool _closing = false;
   bool _quitting = false;
-  VoidCallback? _cancelAutoTypePicker;
+  bool _autoTypePickerOpen = false;
 
   @override
   void initState() {
@@ -156,47 +155,53 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
     if (!autotypePlatformSupported) return;
     final service = ref.read(autoTypeServiceProvider);
     service.pickEntry = (candidates, canContinue) async {
-      if (_closing || _quitting) return null;
-      final wasMinimized = await windowManager.isMinimized();
-      final wasVisible = await windowManager.isVisible();
-      final wasAlwaysOnTop = await windowManager.isAlwaysOnTop();
+      final context = rootNavigatorKey.currentContext;
+      final l10n = context == null ? null : AppLocalizations.of(context);
+      if (!mounted || _closing || _quitting || l10n == null || !canContinue()) {
+        return null;
+      }
+
+      void cancelIfInvalid() {
+        if (!canContinue()) unawaited(_cancelAutoTypePicker());
+      }
+
+      final databaseListener = ref.listenManual(databaseProvider, (_, _) {
+        cancelIfInvalid();
+      });
+      final statusListener = ref.listenManual(autoTypeStatusProvider, (_, _) {
+        cancelIfInvalid();
+      });
+      _autoTypePickerOpen = true;
       try {
-        await windowManager.setAlwaysOnTop(true);
-        await windowManager.show();
-        await AutoTypeNative.focusPicker();
-        final navContext = rootNavigatorKey.currentContext;
-        if (!mounted ||
-            navContext == null ||
-            !navContext.mounted ||
-            _closing ||
+        final index = await AutoTypeNative.showPicker(
+          title: l10n.autotypePickTitle,
+          search: l10n.searchEntries,
+          noResults: l10n.noResults,
+          cancel: l10n.cancel,
+          hotkey: service.status.hotkey.label,
+          entries: [
+            for (final entry in candidates)
+              [
+                switch (entry.fields['Title']?.text.trim()) {
+                  null || '' => l10n.untitled,
+                  final title => title,
+                },
+                entry.fields['UserName']?.text ?? '',
+              ],
+          ],
+        );
+        if (_closing ||
             _quitting ||
-            !canContinue()) {
+            index == null ||
+            index < 0 ||
+            index >= candidates.length) {
           return null;
         }
-        final databaseListener = ref.listenManual(databaseProvider, (_, _) {
-          if (!canContinue()) _cancelAutoTypePicker?.call();
-        });
-        try {
-          return await showAutoTypeEntryPicker(
-            navContext,
-            candidates,
-            hotkeyLabel: service.status.hotkey.label,
-            onCancelReady: (cancel) => _cancelAutoTypePicker = cancel,
-          );
-        } finally {
-          databaseListener.close();
-        }
+        return candidates[index];
       } finally {
-        _cancelAutoTypePicker = null;
-        try {
-          await windowManager.setAlwaysOnTop(wasAlwaysOnTop);
-        } finally {
-          if (wasMinimized) {
-            await windowManager.minimize();
-          } else if (!wasVisible) {
-            await windowManager.hide();
-          }
-        }
+        _autoTypePickerOpen = false;
+        databaseListener.close();
+        statusListener.close();
       }
     };
     service.showError = (code) async {
@@ -311,8 +316,18 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
     return result == true;
   }
 
+  Future<void> _cancelAutoTypePicker() async {
+    if (!_autoTypePickerOpen) return;
+    try {
+      await AutoTypeNative.cancelPicker();
+    } catch (_) {
+      log.w('Could not close the AutoType picker');
+    }
+  }
+
   Future<void> _terminateApp() async {
     _quitting = true;
+    await _cancelAutoTypePicker();
     try {
       final saved = await _persistDirtyDatabase();
       if (!saved) {
@@ -343,6 +358,7 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
 
   @override
   void dispose() {
+    unawaited(_cancelAutoTypePicker());
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       windowManager.removeListener(this);
     }
@@ -351,15 +367,11 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
 
   @override
   void onWindowClose() async {
-    final cancelPicker = _cancelAutoTypePicker;
-    if (cancelPicker != null) {
-      cancelPicker();
-      return;
-    }
     // The close event can fire again while the (async) handling below is in
     // progress; without a guard the dialog and exit sequence would run twice.
     if (_closing) return;
     _closing = true;
+    await _cancelAutoTypePicker();
     try {
       // The preference loads asynchronously; never act on the default before
       // it has been read (a fast close on startup would otherwise ignore the

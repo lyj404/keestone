@@ -74,7 +74,23 @@ class AutoTypeNative {
   /// Claims the window snapshot taken by the native hotkey callback.
   static Future<bool> claimTarget(int id) => _flag('claimTarget', id);
 
-  static Future<void> focusPicker() => _channel.invokeMethod('focusPicker');
+  static Future<int?> showPicker({
+    required String title,
+    required String search,
+    required String noResults,
+    required String cancel,
+    required String hotkey,
+    required List<List<String>> entries,
+  }) => _channel.invokeMethod<int>('showPicker', {
+    'title': title,
+    'search': search,
+    'noResults': noResults,
+    'cancel': cancel,
+    'hotkey': hotkey,
+    'entries': entries,
+  });
+
+  static Future<void> cancelPicker() => _channel.invokeMethod('cancelPicker');
 
   static Future<void> restoreTarget() => _channel.invokeMethod('restoreTarget');
 

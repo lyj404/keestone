@@ -1,15 +1,46 @@
 #include "autotype_window.h"
 
 #include <windows.h>
+#include <commctrl.h>
 
 #include <flutter/encodable_value.h>
 #include <flutter/binary_messenger.h>
 
+#include <algorithm>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace {
 
 const wchar_t kClassName[] = L"KeeStoneAutoTypeWindow";
+const wchar_t kPickerClassName[] = L"KeeStoneAutoTypePicker";
+constexpr int kSearch = 101;
+constexpr int kEntries = 102;
+
+std::wstring WideString(const std::string& value) {
+  if (value.empty()) return {};
+  const int length = MultiByteToWideChar(
+      CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0);
+  std::wstring wide(length, L'\0');
+  if (length > 0) {
+    MultiByteToWideChar(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
+                        wide.data(), length);
+  }
+  return wide;
+}
+
+bool ContainsIgnoreCase(const std::wstring& text, const std::wstring& query) {
+  if (query.empty()) return true;
+  const auto length = static_cast<int>(query.size());
+  for (size_t i = 0; i + query.size() <= text.size(); ++i) {
+    if (CompareStringOrdinal(text.data() + i, length, query.data(), length,
+                             TRUE) == CSTR_EQUAL) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Messages sent from WndProc into the channel.
 const char kMethodHotkeyPressed[] = "hotkeyPressed";
@@ -55,11 +86,278 @@ AutoTypeWindow* g_instance = nullptr;
 
 }  // namespace
 
-bool AutoTypeWindow::Initialize(flutter::BinaryMessenger* messenger,
-                                HWND picker) {
+class AutoTypeWindow::Picker {
+ public:
+  using Value = flutter::EncodableValue;
+  using Result = flutter::MethodResult<Value>;
+
+  bool IsOpen() const { return window_ != nullptr; }
+
+  void Show(HWND target, const Value* arguments, std::unique_ptr<Result> result) {
+    const auto* map = arguments ? std::get_if<flutter::EncodableMap>(arguments)
+                                : nullptr;
+    if (!map) {
+      result->Error("bad_args");
+      return;
+    }
+    const auto field = [map](const char* key) -> const Value* {
+      const auto item = map->find(Value(key));
+      return item == map->end() ? nullptr : &item->second;
+    };
+    const auto label = [&field](const char* key) {
+      const auto* value = field(key);
+      const auto* string = value ? std::get_if<std::string>(value) : nullptr;
+      return string ? WideString(*string) : std::wstring{};
+    };
+    const auto* entry_value = field("entries");
+    const auto* entries =
+        entry_value ? std::get_if<flutter::EncodableList>(entry_value) : nullptr;
+    if (!entries) {
+      result->Error("bad_args");
+      return;
+    }
+    std::vector<Entry> rows;
+    for (const auto& value : *entries) {
+      const auto* row = std::get_if<flutter::EncodableList>(&value);
+      const auto* title =
+          row && row->size() == 2 ? std::get_if<std::string>(&(*row)[0]) : nullptr;
+      const auto* username = title ? std::get_if<std::string>(&(*row)[1]) : nullptr;
+      if (!title || !username) {
+        result->Error("bad_args");
+        return;
+      }
+      rows.push_back({WideString(*title), WideString(*username)});
+    }
+
+    MONITORINFO monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoW(MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST),
+                         &monitor)) {
+      result->Error("target_unavailable");
+      return;
+    }
+    constexpr DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    constexpr DWORD ex_style = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+    const auto title = label("title");
+    const RECT work = monitor.rcWork;
+    window_ = CreateWindowExW(ex_style, kPickerClassName, title.c_str(), style,
+                              work.left, work.top, 1, 1, nullptr, nullptr,
+                              GetModuleHandle(nullptr), this);
+    if (!window_) {
+      result->Error("internal_error");
+      return;
+    }
+    result_ = std::move(result);
+    entries_ = std::move(rows);
+    no_results_ = label("noResults");
+    const UINT dpi = GetDpiForWindow(window_);
+    const auto scale = [dpi](int value) { return MulDiv(value, dpi, 96); };
+    RECT frame{0, 0, scale(460), scale(450)};
+    AdjustWindowRectExForDpi(&frame, style, FALSE, ex_style, dpi);
+    const int width = std::min(frame.right - frame.left, work.right - work.left);
+    const int height = std::min(frame.bottom - frame.top, work.bottom - work.top);
+    SetWindowPos(window_, nullptr, work.left + (work.right - work.left - width) / 2,
+                 work.top + (work.bottom - work.top - height) / 2, width, height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT client{};
+    GetClientRect(window_, &client);
+    const int inset = scale(14);
+    const int content_width = client.right - 2 * inset;
+    const int button_y = client.bottom - scale(44);
+    const auto hotkey = label("hotkey");
+    AddControl(0, L"STATIC", hotkey.c_str(), SS_RIGHT, inset, scale(10),
+               content_width, scale(20), 0);
+    search_ = AddControl(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                         WS_TABSTOP | ES_AUTOHSCROLL, inset, scale(34),
+                         content_width, scale(28), kSearch);
+    const auto hint = label("search");
+    SendMessageW(search_, EM_SETCUEBANNER, TRUE,
+                 reinterpret_cast<LPARAM>(hint.c_str()));
+    list_ = AddControl(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                       WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+                       inset, scale(72), content_width,
+                       button_y - scale(82), kEntries);
+    const auto cancel = label("cancel");
+    cancel_ = AddControl(0, L"BUTTON", cancel.c_str(), WS_TABSTOP | BS_PUSHBUTTON,
+                         client.right - inset - scale(104), button_y,
+                         scale(104), scale(29), IDCANCEL);
+    if (!search_ || !list_ || !cancel_) {
+      Finish(std::nullopt, "internal_error");
+      return;
+    }
+    Filter();
+    ShowWindow(window_, SW_SHOW);
+    if (GetForegroundWindow() != window_ && !SetForegroundWindow(window_)) {
+      Finish(std::nullopt, "target_unavailable");
+      return;
+    }
+    SetFocus(search_);
+  }
+
+  bool HandleMessage(MSG* message) {
+    if (!window_ || (message->hwnd != window_ && !IsChild(window_, message->hwnd))) {
+      return false;
+    }
+    if (message->hwnd == list_ &&
+        (message->message == WM_LBUTTONDOWN || message->message == WM_LBUTTONUP)) {
+      const auto row = SendMessageW(list_, LB_ITEMFROMPOINT, 0, message->lParam);
+      const bool valid = HIWORD(row) == 0 && LOWORD(row) < visible_.size();
+      if (message->message == WM_LBUTTONDOWN && valid) {
+        SetFocus(list_);
+        SetCapture(list_);
+        clicked_row_ = LOWORD(row);
+        SendMessageW(list_, LB_SETCURSEL, *clicked_row_, 0);
+        return true;
+      }
+      if (message->message == WM_LBUTTONUP && clicked_row_) {
+        const bool selected = valid && LOWORD(row) == *clicked_row_;
+        clicked_row_.reset();
+        if (GetCapture() == list_) {
+          ReleaseCapture();
+          if (selected) Finish(visible_[LOWORD(row)]);
+        }
+        return true;
+      }
+    }
+    if (message->message == WM_KEYDOWN || message->message == WM_KEYUP) {
+      if (message->wParam == VK_ESCAPE || message->wParam == VK_RETURN) {
+        if (message->message == WM_KEYUP) {
+          if (message->wParam == VK_ESCAPE || GetFocus() == cancel_) {
+            Finish();
+          } else {
+            Select();
+          }
+        }
+        return true;
+      }
+      if (message->message == WM_KEYDOWN && message->hwnd == search_ &&
+          message->wParam == VK_DOWN && !visible_.empty()) {
+        SetFocus(list_);
+        return true;
+      }
+    }
+    return IsDialogMessageW(window_, message) != FALSE;
+  }
+
+  void Finish(std::optional<int> index = std::nullopt, const char* error = nullptr) {
+    if (!window_) return;
+    const HWND window = window_;
+    window_ = nullptr;
+    DestroyWindow(window);
+    search_ = list_ = cancel_ = nullptr;
+    clicked_row_.reset();
+    entries_.clear();
+    visible_.clear();
+    if (!result_) return;
+    auto result = std::move(result_);
+    if (error) {
+      result->Error(error);
+    } else if (index) {
+      result->Success(Value(*index));
+    } else {
+      result->Success();
+    }
+  }
+
+  static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
+                                     LPARAM lparam) {
+    if (message == WM_NCCREATE) {
+      const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lparam);
+      SetWindowLongPtrW(window, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+    }
+    auto* picker = reinterpret_cast<Picker*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (picker && message == WM_CLOSE) {
+      picker->Finish();
+      return 0;
+    }
+    if (picker && message == WM_COMMAND) {
+      switch (LOWORD(wparam)) {
+        case kSearch:
+          if (HIWORD(wparam) == EN_CHANGE && picker->list_) picker->Filter();
+          return 0;
+        case kEntries:
+          if (HIWORD(wparam) == LBN_DBLCLK) picker->Select();
+          return 0;
+        case IDCANCEL:
+          picker->Finish();
+          return 0;
+      }
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+  }
+
+ private:
+  struct Entry {
+    std::wstring title;
+    std::wstring username;
+  };
+
+  HWND AddControl(DWORD ex_style, const wchar_t* type, const wchar_t* text,
+                  DWORD style, int x, int y, int width, int height, int id) {
+    HWND control = CreateWindowExW(
+        ex_style, type, text, style | WS_CHILD | WS_VISIBLE, x, y, width, height,
+        window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+        GetModuleHandle(nullptr), nullptr);
+    SendMessageW(control, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+    return control;
+  }
+
+  void Filter() {
+    const int count = GetWindowTextLengthW(search_);
+    std::wstring query(count + 1, L'\0');
+    query.resize(GetWindowTextW(search_, query.data(), count + 1));
+    const auto first = query.find_first_not_of(L" \t\r\n");
+    query = first == std::wstring::npos
+                ? L""
+                : query.substr(first, query.find_last_not_of(L" \t\r\n") - first + 1);
+    visible_.clear();
+    SendMessageW(list_, LB_RESETCONTENT, 0, 0);
+    for (size_t i = 0; i < entries_.size(); ++i) {
+      const auto& entry = entries_[i];
+      if (!ContainsIgnoreCase(entry.title, query) &&
+          !ContainsIgnoreCase(entry.username, query)) {
+        continue;
+      }
+      const auto label = entry.username.empty()
+                             ? entry.title : entry.title + L"    " + entry.username;
+      const auto row = SendMessageW(list_, LB_ADDSTRING, 0,
+                                    reinterpret_cast<LPARAM>(label.c_str()));
+      if (row >= 0) visible_.push_back(static_cast<int>(i));
+    }
+    if (visible_.empty()) {
+      SendMessageW(list_, LB_ADDSTRING, 0,
+                   reinterpret_cast<LPARAM>(no_results_.c_str()));
+    } else {
+      SendMessageW(list_, LB_SETCURSEL, 0, 0);
+    }
+  }
+
+  void Select() {
+    const auto row = SendMessageW(list_, LB_GETCURSEL, 0, 0);
+    if (row >= 0 && static_cast<size_t>(row) < visible_.size()) {
+      Finish(visible_[row]);
+    }
+  }
+
+  HWND window_ = nullptr;
+  HWND search_ = nullptr;
+  HWND list_ = nullptr;
+  HWND cancel_ = nullptr;
+  std::vector<Entry> entries_;
+  std::vector<int> visible_;
+  std::optional<WORD> clicked_row_;
+  std::wstring no_results_;
+  std::unique_ptr<Result> result_;
+};
+
+AutoTypeWindow::~AutoTypeWindow() = default;
+
+bool AutoTypeWindow::Initialize(flutter::BinaryMessenger* messenger) {
   if (g_instance != nullptr) return true;
   g_instance = new AutoTypeWindow();
-  g_instance->picker_ = picker;
+  g_instance->picker_ = std::make_unique<Picker>();
 
   HINSTANCE instance = GetModuleHandle(nullptr);
 
@@ -68,6 +366,12 @@ bool AutoTypeWindow::Initialize(flutter::BinaryMessenger* messenger,
   wc.lpfnWndProc = AutoTypeWindow::WndProc;
   wc.hInstance = instance;
   wc.lpszClassName = kClassName;
+  RegisterClassExW(&wc);
+
+  wc.lpfnWndProc = Picker::WindowProc;
+  wc.lpszClassName = kPickerClassName;
+  wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+  wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
   RegisterClassExW(&wc);
 
   g_instance->hwnd_ =
@@ -94,11 +398,16 @@ bool AutoTypeWindow::Initialize(flutter::BinaryMessenger* messenger,
 
 void AutoTypeWindow::Shutdown() {
   if (g_instance == nullptr) return;
+  g_instance->picker_->Finish();
   if (g_instance->channel_) g_instance->channel_->SetMethodCallHandler(nullptr);
   if (g_instance->hotkey_id_) UnregisterHotKey(g_instance->hwnd_, g_instance->hotkey_id_);
   if (g_instance->hwnd_) DestroyWindow(g_instance->hwnd_);
   delete g_instance;
   g_instance = nullptr;
+}
+
+bool AutoTypeWindow::HandlePickerMessage(MSG* message) {
+  return g_instance && g_instance->picker_->HandleMessage(message);
 }
 
 LRESULT CALLBACK AutoTypeWindow::WndProc(HWND hwnd, UINT message,
@@ -144,19 +453,29 @@ void AutoTypeWindow::HandleMethodCall(
     return;
   }
   if (method == "endSession") {
+    picker_->Finish();
     claimed_ = false;
     target_ = nullptr;
     target_process_ = 0;
     result->Success();
     return;
   }
-  if (method == "focusPicker" || method == "restoreTarget") {
-    if (claimed_) {
-      HWND window = method == "focusPicker" ? picker_ : target_;
-      if ((method == "focusPicker" || TargetExists()) &&
-          GetForegroundWindow() != window) {
-        SetForegroundWindow(window);
-      }
+  if (method == "showPicker") {
+    if (!claimed_ || !TargetExists() || picker_->IsOpen()) {
+      result->Error("target_unavailable");
+      return;
+    }
+    picker_->Show(target_, call.arguments(), std::move(result));
+    return;
+  }
+  if (method == "cancelPicker") {
+    picker_->Finish();
+    result->Success();
+    return;
+  }
+  if (method == "restoreTarget") {
+    if (claimed_ && TargetExists() && GetForegroundWindow() != target_) {
+      SetForegroundWindow(target_);
     }
     result->Success();
     return;

@@ -17,11 +17,10 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   final _notesCtrl = TextEditingController();
   final List<CustomFieldDraft> _customFields = [];
   final List<String> _tags = [];
+  final Map<String, Uint8List> _attachments = {};
   bool _obscure = true;
-  KdbxEntry? _entry;
-  bool _saved = false;
-  bool _wasDirtyBeforeCreate = false;
-  late final DatabaseService _service;
+  bool _showTitleError = false;
+  late final KdbxDatabase? _openedDatabase;
 
   /// Chosen template (null = plain login form). Standard fields still map to
   /// Title/UserName/…; template-only fields go to the custom-field controllers.
@@ -31,24 +30,11 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   @override
   void initState() {
     super.initState();
-    _service = ref.read(databaseServiceProvider);
-    _wasDirtyBeforeCreate = _service.isDirty;
-    _entry = _service.createEntry(widget.group);
+    _openedDatabase = ref.read(databaseServiceProvider).db;
   }
 
   @override
   void dispose() {
-    // Do not use `ref` here: dispose can run after the element is gone.
-    if (!_saved && _entry != null) {
-      // Permanent discard (not recycle-bin) for abandoned draft entries.
-      _service.discardItem(_entry!);
-      // Restore dirty state: if database was clean before createEntry,
-      // revert to clean since we're discarding the only change.
-      if (!_wasDirtyBeforeCreate) {
-        _service.markClean();
-      }
-      _service.rebuildEntryCache();
-    }
     _titleCtrl.dispose();
     _titleFocusNode.dispose();
     _usernameCtrl.dispose();
@@ -166,7 +152,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                       ),
                       const Spacer(),
                       TextButton(
-                        onPressed: _save,
+                        onPressed: () => _save(scrollCtrl),
                         child: ButtonLabel(l10n.save),
                       ),
                       IconButton(
@@ -253,8 +239,16 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                         controller: _titleCtrl,
                         focusNode: _titleFocusNode,
                         autofocus: true,
+                        onChanged: (value) {
+                          if (_showTitleError && value.trim().isNotEmpty) {
+                            setState(() => _showTitleError = false);
+                          }
+                        },
                         decoration: InputDecoration(
                           labelText: l10n.title,
+                          errorText: _showTitleError
+                              ? l10n.entryTitleRequired
+                              : null,
                           prefixIcon: const Icon(Icons.title_rounded),
                         ),
                       ),
@@ -356,14 +350,11 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                       ),
                     ),
                   ),
-                  if (_entry != null) ...[
-                    const SizedBox(height: 8),
-                    AttachmentsSection(
-                      entry: _entry!,
-                      service: ref.read(databaseServiceProvider),
-                      onChanged: () => setState(() {}),
-                    ),
-                  ],
+                  const SizedBox(height: 8),
+                  AttachmentsSection.draft(
+                    files: _attachments,
+                    onChanged: () => setState(() {}),
+                  ),
                 ],
               ),
             ),
@@ -448,12 +439,23 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     );
   }
 
-  void _save() {
-    if (_entry == null) return;
+  void _save(ScrollController scrollController) {
+    final l10n = AppLocalizations.of(context)!;
+    if (_titleCtrl.text.trim().isEmpty) {
+      setState(() => _showTitleError = true);
+      _titleFocusNode.requestFocus();
+      final titleContext = _titleFocusNode.context;
+      if (titleContext != null) {
+        unawaited(Scrollable.ensureVisible(titleContext));
+      } else if (scrollController.hasClients) {
+        scrollController.jumpTo(0);
+      }
+      return;
+    }
     final templateFields = _template?.fields ?? const <TemplateField>[];
     final fieldError = validateCustomFieldNames(
       _customFields,
-      AppLocalizations.of(context)!,
+      l10n,
       templateKeys: templateFields.map((field) => field.key),
     );
     if (fieldError != null) {
@@ -461,32 +463,41 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
       return;
     }
 
-    _entry!.fields['Title'] = KdbxTextField.fromText(text: _titleCtrl.text);
-    _entry!.fields['UserName'] = KdbxTextField.fromText(
-      text: _usernameCtrl.text,
-    );
-    _entry!.fields['Password'] = KdbxTextField.fromText(
+    final service = ref.read(databaseServiceProvider);
+    final db = service.db;
+    final group = db?.getGroup(uuid: widget.group.uuid);
+    if (db == null || !identical(db, _openedDatabase) || group == null) {
+      showToast(context, l10n.entryGroupUnavailable, isError: true);
+      return;
+    }
+    final entry = service.createEntry(group);
+    entry.fields['Title'] = KdbxTextField.fromText(text: _titleCtrl.text);
+    entry.fields['UserName'] = KdbxTextField.fromText(text: _usernameCtrl.text);
+    entry.fields['Password'] = KdbxTextField.fromText(
       text: _passwordCtrl.text,
       protected: true,
     );
-    _entry!.fields['URL'] = KdbxTextField.fromText(text: _urlCtrl.text);
-    _entry!.fields['Notes'] = KdbxTextField.fromText(text: _notesCtrl.text);
+    entry.fields['URL'] = KdbxTextField.fromText(text: _urlCtrl.text);
+    entry.fields['Notes'] = KdbxTextField.fromText(text: _notesCtrl.text);
     // Template-only fields become custom fields on the entry.
     for (final field in templateFields) {
       if (AppConstants.standardKeys.contains(field.key)) continue;
       final value = _templateFieldCtrls[field.key]?.text ?? '';
       if (value.isEmpty) continue;
-      _entry!.fields[field.key] = KdbxTextField.fromText(
+      entry.fields[field.key] = KdbxTextField.fromText(
         text: value,
         protected: field.protected,
       );
     }
     for (final field in _customFields) {
-      _entry!.fields[field.name] = field.toKdbxField();
+      entry.fields[field.name] = field.toKdbxField();
     }
-    _entry!.tags = _tags.isEmpty ? null : List.from(_tags);
-    _saved = true;
-    final service = ref.read(databaseServiceProvider);
+    for (final attachment in _attachments.entries) {
+      entry.binaries[attachment.key] = db.binaries.add(
+        PlainBinary(data: attachment.value, compressed: true),
+      );
+    }
+    entry.tags = _tags.isEmpty ? null : List.from(_tags);
     service.markDirty();
     refreshExplorerLists(ref);
     Navigator.pop(context);

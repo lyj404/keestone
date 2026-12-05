@@ -13,7 +13,7 @@ G_BEGIN_DECLS
 // Wayland: input injection and global grabs are not permitted by the
 // protocol; the channel still registers so Dart can query availability and
 // report the limitation in settings.
-void register_autotype_channel(FlBinaryMessenger* messenger, GtkWindow* picker);
+void register_autotype_channel(FlBinaryMessenger* messenger, GtkWindow* main_window);
 
 G_END_DECLS
 

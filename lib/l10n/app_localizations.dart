@@ -2785,6 +2785,18 @@ abstract class AppLocalizations {
   /// **'该条目在当前打开的数据库中已不存在，修改未保存。'**
   String get entryNoLongerExists;
 
+  /// No description provided for @entryTitleRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入标题。'**
+  String get entryTitleRequired;
+
+  /// No description provided for @entryGroupUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标分组已不可用。'**
+  String get entryGroupUnavailable;
+
   /// No description provided for @closeUnsavedTitle.
   ///
   /// In zh, this message translates to:

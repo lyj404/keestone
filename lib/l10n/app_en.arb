@@ -503,6 +503,8 @@
   "discardAndLeave": "Discard",
   "keepEditing": "Keep editing",
   "entryNoLongerExists": "This entry no longer exists in the open database. Your changes were not saved.",
+  "entryTitleRequired": "Enter a title.",
+  "entryGroupUnavailable": "The destination group is no longer available.",
   "closeUnsavedTitle": "Unsaved database changes",
   "closeUnsavedBody": "Some changes could not be written to disk. Discard them and close anyway?",
   "discardAndClose": "Discard and close",

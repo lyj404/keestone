@@ -80,8 +80,7 @@ bool FlutterWindow::OnCreate() {
   flutter_controller_->ForceRedraw();
 
   // AutoType registers the saved shortcut through this method channel.
-  AutoTypeWindow::Initialize(flutter_controller_->engine()->messenger(),
-                             GetHandle());
+  AutoTypeWindow::Initialize(flutter_controller_->engine()->messenger());
 
   return true;
 }

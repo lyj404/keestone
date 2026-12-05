@@ -2,6 +2,7 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include "autotype_window.h"
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -34,6 +35,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {
+    if (AutoTypeWindow::HandlePickerMessage(&msg)) continue;
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
   }

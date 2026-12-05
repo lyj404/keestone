@@ -119,7 +119,8 @@ class AutoTypeService {
     if (!autotypePlatformSupported) return false;
     await initialize();
     if (!ref.mounted || _updating) return false;
-    if (hotkey.encode() == _hotkey.encode() && (!_enabled || _hotkeyRegistered)) {
+    if (hotkey.encode() == _hotkey.encode() &&
+        (!_enabled || _hotkeyRegistered)) {
       return true;
     }
     _updating = true;
@@ -167,7 +168,11 @@ class AutoTypeService {
     final database = ref.read(databaseProvider.notifier);
     final session = database.session;
     final enableGeneration = _enableGeneration;
-    final candidates = ref.read(databaseServiceProvider).allEntries;
+    final service = ref.read(databaseServiceProvider);
+    final candidates = [
+      for (final entry in service.allEntries)
+        if (!service.isInRecycleBin(entry)) entry,
+    ];
     if (candidates.isEmpty) return;
 
     bool canContinue() =>
@@ -197,9 +202,10 @@ class AutoTypeService {
           }
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
-        if (canContinue()) {
-          await _typeEntry(entry, canContinue: canContinue);
-        }
+        if (!canContinue()) return;
+        final liveEntry = service.findEntryByUuid(entry.uuid);
+        if (liveEntry == null || service.isInRecycleBin(liveEntry)) return;
+        await _typeEntry(liveEntry, canContinue: canContinue);
       } finally {
         await AutoTypeNative.endSession();
       }

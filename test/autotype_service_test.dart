@@ -38,13 +38,7 @@ class _PreferenceStore extends PluginSecureStore {
 
 class _Database extends DatabaseService {
   @override
-  final KdbxDatabase db = KdbxDatabase.create(
-    credentials: KdbxCredentials(password: ProtectedData.fromString('test')),
-    name: 'Fixture',
-  );
-
-  @override
-  List<KdbxEntry> get allEntries => db.root.allEntries.toList();
+  Future<Uint8List> save() async => Uint8List(0);
 }
 
 class _OpenDatabase extends DatabaseNotifier {
@@ -118,16 +112,20 @@ void main() {
       .where({'typeText', 'pressKey', 'clearField'}.contains)
       .toList();
 
-  Future<(AutoTypeService, _OpenDatabase)> openFixture() async {
+  Future<(AutoTypeService, _OpenDatabase)> openFixture({
+    void Function(DatabaseService, KdbxEntry)? configure,
+  }) async {
     store.value = 'true';
     final database = _Database();
-    final entry = database.db.createEntry(parent: database.db.root);
+    final db = await database.createDatabase('Fixture', 'test', 'unused.kdbx');
+    final entry = database.createEntry(db.root);
     entry.fields['UserName'] = KdbxTextField.fromText(text: 'fixture-user');
     entry.fields['Password'] = KdbxTextField.fromText(text: 'fixture-password');
+    configure?.call(database, entry);
     final container = ProviderContainer(
       overrides: [
         databaseServiceProvider.overrideWithValue(database),
-        databaseProvider.overrideWith((ref) => _OpenDatabase(ref, database.db)),
+        databaseProvider.overrideWith((ref) => _OpenDatabase(ref, db)),
       ],
     );
     addTearDown(container.dispose);
@@ -334,6 +332,69 @@ void main() {
       ]);
     },
   );
+
+  test(
+    'excludes recycled and nested entries, and includes restored entries',
+    () async {
+      late KdbxEntry active;
+      late KdbxEntry restored;
+      final (service, _) = await openFixture(
+        configure: (database, entry) {
+          active = entry;
+          final root = database.db!.root;
+          database.deleteItem(database.createEntry(root));
+          final bin = database.db!.recycleBin!;
+          final nested = database.createGroup(bin, 'Nested');
+          database.createEntry(nested);
+          restored = database.createEntry(root);
+          database.deleteItem(restored);
+          expect(database.restoreItem(restored), isTrue);
+        },
+      );
+      final opened = Completer<List<KdbxEntry>>();
+      service.pickEntry = (entries, _) async {
+        opened.complete(entries);
+        return null;
+      };
+      await hotkey(1);
+      await ended.future;
+      expect(await opened.future, unorderedEquals([active, restored]));
+    },
+  );
+
+  test(
+    'recycling a selected entry while the picker is open prevents typing',
+    () async {
+      late DatabaseService database;
+      final (service, _) = await openFixture(
+        configure: (current, _) {
+          database = current;
+        },
+      );
+      service.pickEntry = (entries, _) async {
+        final entry = entries.single;
+        database.deleteItem(entry);
+        return entry;
+      };
+      await hotkey(1);
+      await ended.future;
+      expect(inputMethods(), isEmpty);
+    },
+  );
+
+  test('skips the picker when all entries are recycled', () async {
+    final (service, _) = await openFixture(
+      configure: (database, entry) {
+        database.deleteItem(entry);
+      },
+    );
+    service.pickEntry = (_, _) async {
+      fail('The picker should not open without active entries');
+    };
+    await hotkey(1);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls.map((call) => call.method), ['setHotkey']);
+  });
 
   test('a target that never regains focus receives no input', () async {
     await openFixture();
