@@ -20,6 +20,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   final Map<String, Uint8List> _attachments = {};
   bool _obscure = true;
   bool _showTitleError = false;
+  bool _addingAttachment = false;
   late final KdbxDatabase? _openedDatabase;
 
   /// Chosen template (null = plain login form). Standard fields still map to
@@ -152,7 +153,9 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                       ),
                       const Spacer(),
                       TextButton(
-                        onPressed: () => _save(scrollCtrl),
+                        onPressed: _addingAttachment
+                            ? null
+                            : () => _save(scrollCtrl),
                         child: ButtonLabel(l10n.save),
                       ),
                       IconButton(
@@ -353,6 +356,15 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                   const SizedBox(height: 8),
                   AttachmentsSection.draft(
                     files: _attachments,
+                    isAdding: _addingAttachment,
+                    onAddStarted: () {
+                      if (_addingAttachment) return false;
+                      setState(() => _addingAttachment = true);
+                      return true;
+                    },
+                    onAddFinished: () {
+                      setState(() => _addingAttachment = false);
+                    },
                     onChanged: () => setState(() {}),
                   ),
                 ],
@@ -440,6 +452,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   }
 
   void _save(ScrollController scrollController) {
+    if (_addingAttachment) return;
     final l10n = AppLocalizations.of(context)!;
     if (_titleCtrl.text.trim().isEmpty) {
       setState(() => _showTitleError = true);

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <commctrl.h>
+#include <windowsx.h>
 
 #include <flutter/encodable_value.h>
 #include <flutter/binary_messenger.h>
@@ -44,6 +45,7 @@ bool ContainsIgnoreCase(const std::wstring& text, const std::wstring& query) {
 
 // Messages sent from WndProc into the channel.
 const char kMethodHotkeyPressed[] = "hotkeyPressed";
+const char kMethodPickerActivity[] = "pickerActivity";
 
 INPUT KeyInput(WORD vk, DWORD flags = 0, WORD scan = 0) {
   INPUT input = {};
@@ -174,7 +176,8 @@ class AutoTypeWindow::Picker {
     SendMessageW(search_, EM_SETCUEBANNER, TRUE,
                  reinterpret_cast<LPARAM>(hint.c_str()));
     list_ = AddControl(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
-                       WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+                       WS_TABSTOP | WS_VSCROLL | LBS_NOINTEGRALHEIGHT |
+                           LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
                        inset, scale(72), content_width,
                        button_y - scale(82), kEntries);
     const auto cancel = label("cancel");
@@ -185,6 +188,19 @@ class AutoTypeWindow::Picker {
       Finish(std::nullopt, "internal_error");
       return;
     }
+    row_padding_ = scale(6);
+    const HDC dc = GetDC(list_);
+    if (dc) {
+      const auto old_font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+      TEXTMETRICW metrics{};
+      GetTextMetricsW(dc, &metrics);
+      SelectObject(dc, old_font);
+      ReleaseDC(list_, dc);
+      line_height_ = std::max(scale(16), static_cast<int>(metrics.tmHeight));
+    } else {
+      line_height_ = scale(16);
+    }
+    SendMessageW(list_, LB_SETITEMHEIGHT, 0, 2 * (row_padding_ + line_height_));
     Filter();
     ShowWindow(window_, SW_SHOW);
     if (GetForegroundWindow() != window_ && !SetForegroundWindow(window_)) {
@@ -198,23 +214,37 @@ class AutoTypeWindow::Picker {
     if (!window_ || (message->hwnd != window_ && !IsChild(window_, message->hwnd))) {
       return false;
     }
+    switch (message->message) {
+      case WM_KEYDOWN:
+      case WM_SYSKEYDOWN:
+      case WM_LBUTTONDOWN:
+      case WM_MBUTTONDOWN:
+      case WM_RBUTTONDOWN:
+      case WM_XBUTTONDOWN:
+      case WM_NCLBUTTONDOWN:
+      case WM_MOUSEWHEEL:
+      case WM_MOUSEHWHEEL:
+        if (g_instance->channel_) {
+          g_instance->channel_->InvokeMethod(kMethodPickerActivity, nullptr);
+        }
+        break;
+    }
     if (message->hwnd == list_ &&
         (message->message == WM_LBUTTONDOWN || message->message == WM_LBUTTONUP)) {
-      const auto row = SendMessageW(list_, LB_ITEMFROMPOINT, 0, message->lParam);
-      const bool valid = HIWORD(row) == 0 && LOWORD(row) < visible_.size();
-      if (message->message == WM_LBUTTONDOWN && valid) {
+      const auto row = RowAt(message->lParam);
+      if (message->message == WM_LBUTTONDOWN && row) {
         SetFocus(list_);
         SetCapture(list_);
-        clicked_row_ = LOWORD(row);
+        clicked_row_ = row;
         SendMessageW(list_, LB_SETCURSEL, *clicked_row_, 0);
         return true;
       }
       if (message->message == WM_LBUTTONUP && clicked_row_) {
-        const bool selected = valid && LOWORD(row) == *clicked_row_;
+        const bool selected = row == clicked_row_;
         clicked_row_.reset();
         if (GetCapture() == list_) {
           ReleaseCapture();
-          if (selected) Finish(visible_[LOWORD(row)]);
+          if (selected) Finish(visible_[*row]);
         }
         return true;
       }
@@ -271,13 +301,14 @@ class AutoTypeWindow::Picker {
       picker->Finish();
       return 0;
     }
+    if (picker && message == WM_DRAWITEM && wparam == kEntries) {
+      picker->DrawRow(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam));
+      return TRUE;
+    }
     if (picker && message == WM_COMMAND) {
       switch (LOWORD(wparam)) {
         case kSearch:
           if (HIWORD(wparam) == EN_CHANGE && picker->list_) picker->Filter();
-          return 0;
-        case kEntries:
-          if (HIWORD(wparam) == LBN_DBLCLK) picker->Select();
           return 0;
         case IDCANCEL:
           picker->Finish();
@@ -304,6 +335,52 @@ class AutoTypeWindow::Picker {
     return control;
   }
 
+  std::optional<WORD> RowAt(LPARAM coordinates) const {
+    const auto item = SendMessageW(list_, LB_ITEMFROMPOINT, 0, coordinates);
+    const WORD row = LOWORD(item);
+    if (HIWORD(item) != 0 || row >= visible_.size()) return std::nullopt;
+    RECT bounds{};
+    const POINT point{GET_X_LPARAM(coordinates), GET_Y_LPARAM(coordinates)};
+    if (SendMessageW(list_, LB_GETITEMRECT, row,
+                     reinterpret_cast<LPARAM>(&bounds)) == LB_ERR ||
+        !PtInRect(&bounds, point)) {
+      return std::nullopt;
+    }
+    return row;
+  }
+
+  void DrawRow(const DRAWITEMSTRUCT& item) const {
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    const int background = selected ? COLOR_HIGHLIGHT : COLOR_WINDOW;
+    const int foreground = selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT;
+    FillRect(item.hDC, &item.rcItem, GetSysColorBrush(background));
+    if (item.itemID == static_cast<UINT>(-1)) return;
+
+    const int saved = SaveDC(item.hDC);
+    SetBkMode(item.hDC, TRANSPARENT);
+    SetTextColor(item.hDC, GetSysColor(foreground));
+    SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
+    RECT line = item.rcItem;
+    line.left += row_padding_;
+    line.right -= row_padding_;
+    line.top += row_padding_;
+    line.bottom = line.top + line_height_;
+    constexpr UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
+    if (item.itemID < visible_.size()) {
+      const auto& entry = entries_[visible_[item.itemID]];
+      DrawTextW(item.hDC, entry.title.c_str(), -1, &line, format);
+      line.top += line_height_;
+      line.bottom += line_height_;
+      DrawTextW(item.hDC, entry.username.c_str(), -1, &line, format);
+    } else if (visible_.empty()) {
+      DrawTextW(item.hDC, no_results_.c_str(), -1, &line, format);
+    }
+    if ((item.itemState & ODS_FOCUS) != 0 && item.itemID < visible_.size()) {
+      DrawFocusRect(item.hDC, &item.rcItem);
+    }
+    RestoreDC(item.hDC, saved);
+  }
+
   void Filter() {
     const int count = GetWindowTextLengthW(search_);
     std::wstring query(count + 1, L'\0');
@@ -320,6 +397,7 @@ class AutoTypeWindow::Picker {
           !ContainsIgnoreCase(entry.username, query)) {
         continue;
       }
+      // Keep a textual label for accessibility while drawing each field separately.
       const auto label = entry.username.empty()
                              ? entry.title : entry.title + L"    " + entry.username;
       const auto row = SendMessageW(list_, LB_ADDSTRING, 0,
@@ -332,6 +410,7 @@ class AutoTypeWindow::Picker {
     } else {
       SendMessageW(list_, LB_SETCURSEL, 0, 0);
     }
+    InvalidateRect(list_, nullptr, TRUE);
   }
 
   void Select() {
@@ -348,6 +427,8 @@ class AutoTypeWindow::Picker {
   std::vector<Entry> entries_;
   std::vector<int> visible_;
   std::optional<WORD> clicked_row_;
+  int row_padding_ = 0;
+  int line_height_ = 0;
   std::wstring no_results_;
   std::unique_ptr<Result> result_;
 };

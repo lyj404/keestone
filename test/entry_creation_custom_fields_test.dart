@@ -24,17 +24,24 @@ class _OpenDatabaseNotifier extends DatabaseNotifier {
 }
 
 final class _TestAttachment extends PlatformFile {
+  _TestAttachment({this.reader});
+
+  final Future<Uint8List> Function()? reader;
+
   @override
   String get name => 'attachment.txt';
 
   @override
-  Future<Uint8List> readAsBytes() async => Uint8List.fromList([1, 2, 3]);
+  Future<Uint8List> readAsBytes() async =>
+      reader == null ? Uint8List.fromList([1, 2, 3]) : await reader!();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _AttachmentPicker extends FilePickerPlatform {
+  Future<PlatformFile?> Function() pick = () async => _TestAttachment();
+
   @override
   Future<PlatformFile?> pickFile({
     String? dialogTitle,
@@ -48,7 +55,7 @@ class _AttachmentPicker extends FilePickerPlatform {
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
-  }) async => _TestAttachment();
+  }) => pick();
 }
 
 void main() {
@@ -239,7 +246,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final previousPicker = FilePickerPlatform.instance;
-      FilePickerPlatform.instance = _AttachmentPicker();
+      final picker = _AttachmentPicker();
+      FilePickerPlatform.instance = picker;
       addTearDown(() => FilePickerPlatform.instance = previousPicker);
       final container = ProviderContainer(
         overrides: [
@@ -274,7 +282,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> attachFile({int existingEntries = 0}) async {
+      Future<void> tapAddAttachment() async {
         final add = find.text('Add Attachment');
         final scroll = find.descendant(
           of: sheet,
@@ -287,9 +295,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(add);
+      }
+
+      Future<void> attachFile() async {
+        await tapAddAttachment();
         await tester.pumpAndSettle();
         expect(find.text('attachment.txt'), findsOneWidget);
-        expect(service.allEntries, hasLength(existingEntries));
+        expect(service.allEntries, isEmpty);
         expect(service.isDirty, isFalse);
       }
 
@@ -325,7 +337,47 @@ void main() {
       service.markClean();
       await openSheet();
       await tester.enterText(title, 'With attachment');
-      await attachFile(existingEntries: 1);
+      final saveButton = find.ancestor(
+        of: save,
+        matching: find.byType(TextButton),
+      );
+      final addButton = find.widgetWithText(OutlinedButton, 'Add Attachment');
+      final chooseFile = Completer<PlatformFile?>();
+      picker.pick = () => chooseFile.future;
+      await tapAddAttachment();
+      await tester.pump();
+      expect(tester.widget<TextButton>(saveButton).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(addButton).onPressed, isNull);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      chooseFile.complete(null);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(saveButton).onPressed, isNotNull);
+      expect(tester.widget<OutlinedButton>(addButton).onPressed, isNotNull);
+
+      picker.pick = () async => _TestAttachment(
+        reader: () async => throw StateError('fixture read failure'),
+      );
+      await tapAddAttachment();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(saveButton).onPressed, isNotNull);
+      expect(tester.widget<OutlinedButton>(addButton).onPressed, isNotNull);
+      expect(find.text('attachment.txt'), findsNothing);
+
+      final readFile = Completer<Uint8List>();
+      picker.pick = () async => _TestAttachment(reader: () => readFile.future);
+      await tapAddAttachment();
+      await tester.pump();
+      expect(tester.widget<TextButton>(saveButton).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(addButton).onPressed, isNull);
+      await tester.tap(save);
+      await tester.pump();
+      expect(sheet, findsOneWidget);
+      expect(service.allEntries, hasLength(1));
+      expect(service.isDirty, isFalse);
+      readFile.complete(Uint8List.fromList([1, 2, 3]));
+      await tester.pumpAndSettle();
+      expect(find.text('attachment.txt'), findsOneWidget);
+      expect(tester.widget<TextButton>(saveButton).onPressed, isNotNull);
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
@@ -336,6 +388,19 @@ void main() {
       expect(binary?.data, [1, 2, 3]);
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
+
+      final abandonedRead = Completer<Uint8List>();
+      picker.pick = () async =>
+          _TestAttachment(reader: () => abandonedRead.future);
+      await openSheet();
+      await tester.enterText(title, 'Abandoned attachment');
+      await tapAddAttachment();
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close_rounded).first);
+      abandonedRead.complete(Uint8List.fromList([4, 5, 6]));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(service.allEntries, hasLength(2));
 
       unawaited(router.push<void>('/entry/edit'));
       await tester.pumpAndSettle();

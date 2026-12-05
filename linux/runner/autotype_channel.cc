@@ -26,6 +26,8 @@ struct PickerEntry {
   std::string folded_username;
 };
 
+enum PickerColumn { kTitle, kUsername, kIndex, kColumnCount };
+
 struct AutotypeState {
   FlMethodChannel* channel = nullptr;
   GtkWindow* main_window = nullptr;
@@ -37,6 +39,7 @@ struct AutotypeState {
   FlMethodCall* picker_call = nullptr;
   std::vector<PickerEntry> entries;
   std::optional<int> picked_index;
+  std::optional<guint16> search_enter_keycode;
   Display* display = nullptr;
   GdkDisplay* gdk_display = nullptr;
   Window root = 0;
@@ -376,6 +379,7 @@ void close_picker() {
 void picker_destroyed(GtkWidget*, gpointer) {
   const auto index = g_state.picked_index;
   g_state.picked_index.reset();
+  g_state.search_enter_keycode.reset();
   g_state.picker = nullptr;
   g_state.search = nullptr;
   g_state.results = nullptr;
@@ -404,9 +408,9 @@ void filter_picker(GtkEditable* search, gpointer) {
     }
     GtkTreeIter row;
     gtk_list_store_append(store, &row);
-    const auto label = entry.username.empty()
-        ? entry.title : entry.title + "    " + entry.username;
-    gtk_list_store_set(store, &row, 0, label.c_str(), 1, static_cast<int>(i), -1);
+    gtk_list_store_set(store, &row, kTitle, entry.title.c_str(),
+                       kUsername, entry.username.c_str(),
+                       kIndex, static_cast<int>(i), -1);
     ++count;
   }
   gtk_widget_set_visible(g_state.scroller, count != 0);
@@ -420,7 +424,7 @@ void filter_picker(GtkEditable* search, gpointer) {
 
 void select_picker_row(GtkTreeModel* model, GtkTreeIter* row) {
   int index;
-  gtk_tree_model_get(model, row, 1, &index, -1);
+  gtk_tree_model_get(model, row, kIndex, &index, -1);
   g_state.picked_index = index;
   close_picker();
 }
@@ -432,30 +436,68 @@ void activate_picker_row(GtkTreeView* view, GtkTreePath* path,
   if (gtk_tree_model_get_iter(model, &row, path)) select_picker_row(model, &row);
 }
 
-gboolean picker_key(GtkWidget*, GdkEventKey* event, gpointer) {
-  const auto key = event->keyval;
-  auto* focus = gtk_window_get_focus(g_state.picker);
-  if (key == GDK_KEY_Down && focus == GTK_WIDGET(g_state.search) &&
-      event->type == GDK_KEY_PRESS && gtk_widget_get_visible(g_state.scroller)) {
+bool is_picker_enter(guint key) {
+  return key == GDK_KEY_Return || key == GDK_KEY_KP_Enter ||
+         key == GDK_KEY_ISO_Enter;
+}
+
+gboolean picker_unhandled_key(GtkWidget*, GdkEventKey* event, gpointer) {
+  if (event->keyval == GDK_KEY_Down &&
+      gtk_window_get_focus(g_state.picker) == GTK_WIDGET(g_state.search) &&
+      gtk_widget_get_visible(g_state.scroller)) {
     gtk_widget_grab_focus(GTK_WIDGET(g_state.results));
     return TRUE;
   }
+  return FALSE;
+}
+
+void search_activated(GtkEntry*, gpointer) {
+  g_autoptr(GdkEvent) event = gtk_get_current_event();
+  if (event && event->type == GDK_KEY_PRESS && is_picker_enter(event->key.keyval)) {
+    g_state.search_enter_keycode = event->key.hardware_keycode;
+  }
+}
+
+gboolean clear_search_activation(GtkWidget*, GdkEventFocus*, gpointer) {
+  g_state.search_enter_keycode.reset();
+  return FALSE;
+}
+
+gboolean picker_key(GtkWidget*, GdkEventKey* event, gpointer) {
+  const auto key = event->keyval;
+  auto* focus = gtk_window_get_focus(g_state.picker);
   if (key == GDK_KEY_Escape) {
     if (event->type == GDK_KEY_RELEASE) close_picker();
     return TRUE;
   }
-  if ((key == GDK_KEY_Return || key == GDK_KEY_KP_Enter) &&
-      (focus == GTK_WIDGET(g_state.search) ||
-       focus == GTK_WIDGET(g_state.results))) {
-    if (event->type == GDK_KEY_RELEASE) {
-      GtkTreeIter row;
-      GtkTreeModel* model;
-      if (gtk_tree_selection_get_selected(
-              gtk_tree_view_get_selection(g_state.results), &model, &row)) {
-        select_picker_row(model, &row);
-      }
+  if (!is_picker_enter(key)) return FALSE;
+  if (focus == GTK_WIDGET(g_state.search)) {
+    const bool activated = g_state.search_enter_keycode == event->hardware_keycode;
+    g_state.search_enter_keycode.reset();
+    // Let GtkEntry filter the press through its input method before arming
+    // selection via the activate signal.
+    if (event->type == GDK_KEY_PRESS || !activated) return FALSE;
+  } else if (focus != GTK_WIDGET(g_state.results)) {
+    return FALSE;
+  }
+  if (event->type == GDK_KEY_RELEASE) {
+    GtkTreeIter row;
+    GtkTreeModel* model;
+    if (gtk_tree_selection_get_selected(
+            gtk_tree_view_get_selection(g_state.results), &model, &row)) {
+      select_picker_row(model, &row);
     }
-    return TRUE;
+  }
+  return TRUE;
+}
+
+gboolean picker_activity(GtkWidget* widget, GdkEvent* event, gpointer) {
+  if (!g_state.picker || !g_state.channel) return FALSE;
+  const bool key_press = event->type == GDK_KEY_PRESS &&
+                         widget == GTK_WIDGET(g_state.picker);
+  if (key_press || event->type == GDK_BUTTON_PRESS || event->type == GDK_SCROLL) {
+    fl_method_channel_invoke_method(g_state.channel, "pickerActivity", nullptr,
+                                    nullptr, nullptr, nullptr);
   }
   return FALSE;
 }
@@ -521,6 +563,10 @@ void show_picker(FlMethodCall* call) {
   g_signal_connect(g_state.picker, "destroy", G_CALLBACK(picker_destroyed), nullptr);
   g_signal_connect(g_state.picker, "key-press-event", G_CALLBACK(picker_key), nullptr);
   g_signal_connect(g_state.picker, "key-release-event", G_CALLBACK(picker_key), nullptr);
+  g_signal_connect_after(g_state.picker, "key-press-event",
+                         G_CALLBACK(picker_unhandled_key), nullptr);
+  g_signal_connect(g_state.picker, "focus-out-event",
+                   G_CALLBACK(clear_search_activation), nullptr);
 
   GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
   gtk_container_set_border_width(GTK_CONTAINER(box), 14);
@@ -532,17 +578,30 @@ void show_picker(FlMethodCall* call) {
   gtk_entry_set_placeholder_text(GTK_ENTRY(g_state.search), label("search"));
   gtk_box_pack_start(GTK_BOX(box), GTK_WIDGET(g_state.search), FALSE, FALSE, 0);
   g_signal_connect(g_state.search, "changed", G_CALLBACK(filter_picker), nullptr);
+  g_signal_connect(g_state.search, "activate", G_CALLBACK(search_activated), nullptr);
+  g_signal_connect(g_state.search, "focus-out-event",
+                   G_CALLBACK(clear_search_activation), nullptr);
 
-  GtkListStore* store = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_INT);
+  GtkListStore* store = gtk_list_store_new(kColumnCount, G_TYPE_STRING,
+                                          G_TYPE_STRING, G_TYPE_INT);
   g_state.results = GTK_TREE_VIEW(gtk_tree_view_new_with_model(GTK_TREE_MODEL(store)));
   g_object_unref(store);
   gtk_tree_view_set_headers_visible(g_state.results, FALSE);
   gtk_tree_view_set_enable_search(g_state.results, FALSE);
   gtk_tree_view_set_activate_on_single_click(g_state.results, TRUE);
-  GtkCellRenderer* renderer = gtk_cell_renderer_text_new();
-  g_object_set(renderer, "ellipsize", PANGO_ELLIPSIZE_END, nullptr);
-  auto* column = gtk_tree_view_column_new_with_attributes("", renderer, "text", 0, nullptr);
-  gtk_tree_view_append_column(g_state.results, column);
+  const int column_width = MAX(2, width - 54);
+  const int title_width = column_width * 3 / 5;
+  for (const auto field : {kTitle, kUsername}) {
+    auto* renderer = gtk_cell_renderer_text_new();
+    g_object_set(renderer, "ellipsize", PANGO_ELLIPSIZE_END, nullptr);
+    auto* column = gtk_tree_view_column_new_with_attributes(
+        "", renderer, "text", field, nullptr);
+    gtk_tree_view_column_set_sizing(column, GTK_TREE_VIEW_COLUMN_FIXED);
+    gtk_tree_view_column_set_fixed_width(
+        column, field == kTitle ? title_width : column_width - title_width);
+    gtk_tree_view_column_set_expand(column, field == kUsername);
+    gtk_tree_view_append_column(g_state.results, column);
+  }
   g_signal_connect(g_state.results, "row-activated", G_CALLBACK(activate_picker_row), nullptr);
   g_state.scroller = gtk_scrolled_window_new(nullptr, nullptr);
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(g_state.scroller),
@@ -556,6 +615,14 @@ void show_picker(FlMethodCall* call) {
   gtk_widget_set_halign(cancel, GTK_ALIGN_END);
   gtk_box_pack_end(GTK_BOX(box), cancel, FALSE, FALSE, 0);
   g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_widget_destroy), g_state.picker);
+  for (auto* widget : {GTK_WIDGET(g_state.picker), GTK_WIDGET(g_state.search),
+                       GTK_WIDGET(g_state.results), g_state.scroller, cancel,
+                       gtk_scrolled_window_get_vscrollbar(
+                           GTK_SCROLLED_WINDOW(g_state.scroller))}) {
+    gtk_widget_add_events(widget, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK |
+                                   GDK_SMOOTH_SCROLL_MASK);
+    g_signal_connect(widget, "event", G_CALLBACK(picker_activity), nullptr);
+  }
   gtk_widget_show_all(box);
   filter_picker(GTK_EDITABLE(g_state.search), nullptr);
   gtk_widget_grab_focus(GTK_WIDGET(g_state.search));

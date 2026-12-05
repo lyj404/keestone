@@ -17,6 +17,9 @@ class AttachmentsSection extends StatelessWidget {
   final KdbxEntry? entry;
   final DatabaseService? service;
   final Map<String, Uint8List>? _draft;
+  final bool _isAdding;
+  final bool Function()? _onAddStarted;
+  final VoidCallback? _onAddFinished;
   final bool readOnly;
   final VoidCallback? onChanged;
 
@@ -26,12 +29,18 @@ class AttachmentsSection extends StatelessWidget {
     required DatabaseService this.service,
     this.readOnly = false,
     this.onChanged,
-  }) : _draft = null;
+  }) : _draft = null,
+       _isAdding = false,
+       _onAddStarted = null,
+       _onAddFinished = null;
 
   const AttachmentsSection.draft({
     super.key,
     required Map<String, Uint8List> files,
     required this.onChanged,
+    required this._isAdding,
+    required this._onAddStarted,
+    required this._onAddFinished,
   }) : _draft = files,
        entry = null,
        service = null,
@@ -96,8 +105,13 @@ class AttachmentsSection extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                onPressed: () => _addAttachment(context),
-                icon: const Icon(Icons.attach_file_rounded, size: 18),
+                onPressed: _isAdding ? null : () => _addAttachment(context),
+                icon: _isAdding
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.attach_file_rounded, size: 18),
                 label: ButtonLabel(l10n.addAttachment),
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -122,13 +136,15 @@ class AttachmentsSection extends StatelessWidget {
   }
 
   Future<void> _addAttachment(BuildContext context) async {
+    if (_onAddStarted?.call() == false) return;
     final l10n = AppLocalizations.of(context)!;
     final db = service?.db;
+    final route = _draft == null ? null : ModalRoute.of(context);
     try {
       final file = await FilePicker.pickFile();
-      if (file == null) return;
+      if (file == null || (route != null && !route.isActive)) return;
       final bytes = await file.readAsBytes();
-      if (!context.mounted) return;
+      if (!context.mounted || (route != null && !route.isActive)) return;
 
       final draft = _draft;
       if (draft != null) {
@@ -143,6 +159,10 @@ class AttachmentsSection extends StatelessWidget {
       onChanged?.call();
     } catch (e) {
       log.e('Add attachment failed', error: e);
+    } finally {
+      if (context.mounted && (route == null || route.isActive)) {
+        _onAddFinished?.call();
+      }
     }
   }
 

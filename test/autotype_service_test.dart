@@ -9,6 +9,7 @@ import 'package:keestone/core/utils/secure_storage_helper.dart';
 import 'package:keestone/core/utils/secure_store.dart';
 import 'package:keestone/features/autotype/data/autotype_hotkey.dart';
 import 'package:keestone/features/autotype/providers/autotype_provider.dart';
+import 'package:keestone/features/autotype/services/autotype_native.dart';
 import 'package:keestone/features/autotype/widgets/autotype_hotkey_dialog.dart';
 import 'package:keestone/features/database/data/database_service.dart';
 import 'package:keestone/features/database/providers/database_provider.dart';
@@ -136,6 +137,26 @@ void main() {
     await service.initialize();
     return (service, notifier);
   }
+
+  test('routes native picker activity separately from the hotkey', () async {
+    var activityEvents = 0;
+    final hotkeys = <int>[];
+    final activity = AutoTypeNative.pickerActivity.listen((_) {
+      activityEvents++;
+    });
+    final shortcuts = AutoTypeNative.hotkeyPressed.listen(hotkeys.add);
+    addTearDown(activity.cancel);
+    addTearDown(shortcuts.cancel);
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('pickerActivity')),
+      null,
+    );
+    await hotkey(7);
+    expect(activityEvents, 1);
+    expect(hotkeys, [7]);
+  });
 
   test('restores both saved switch values after a fresh start', () async {
     final first = ProviderContainer();

@@ -13,6 +13,7 @@ import 'package:window_manager/legacy.dart';
 
 import 'app.dart';
 import 'core/crypto/crypto_service.dart';
+import 'core/providers/auto_lock_provider.dart';
 import 'core/providers/global_container.dart';
 import 'features/autofill/services/autofill_method_handler.dart';
 import 'features/autotype/providers/autotype_provider.dart';
@@ -172,6 +173,15 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
         cancelIfInvalid();
       });
       _autoTypePickerOpen = true;
+      final activityListener = AutoTypeNative.pickerActivity.listen((_) {
+        if (mounted &&
+            _autoTypePickerOpen &&
+            !_closing &&
+            !_quitting &&
+            canContinue()) {
+          ref.read(autoLockProvider.notifier).resetTimer();
+        }
+      });
       try {
         final index = await AutoTypeNative.showPicker(
           title: l10n.autotypePickTitle,
@@ -202,6 +212,7 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
         _autoTypePickerOpen = false;
         databaseListener.close();
         statusListener.close();
+        await activityListener.cancel();
       }
     };
     service.showError = (code) async {

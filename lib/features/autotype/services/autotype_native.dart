@@ -35,21 +35,33 @@ class AutoTypeNative {
 
   /// Fires when the configured global hotkey is pressed.
   static final _hotkeyStream = StreamController<int>.broadcast();
+  static final _pickerActivityStream = StreamController<void>.broadcast();
 
   static bool _listening = false;
 
   static Stream<int> get hotkeyPressed {
+    _listen();
+    return _hotkeyStream.stream;
+  }
+
+  static Stream<void> get pickerActivity {
+    _listen();
+    return _pickerActivityStream.stream;
+  }
+
+  static void _listen() {
     if (!_listening) {
       _listening = true;
       _channel.setMethodCallHandler((call) async {
         final id = call.arguments;
         if (call.method == 'hotkeyPressed' && id is int) {
           _hotkeyStream.add(id);
+        } else if (call.method == 'pickerActivity') {
+          _pickerActivityStream.add(null);
         }
         return null;
       });
     }
-    return _hotkeyStream.stream;
   }
 
   /// Whether the native side successfully registered the global hotkey.
