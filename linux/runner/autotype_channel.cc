@@ -37,11 +37,10 @@ struct AutotypeState {
 
 AutotypeState g_state;
 
-// --- X11 error handling: XGrabKey on an already-grabbed key raises an
-// error asynchronously; install a handler that just records failure.
-bool g_grab_failed = false;
-int grab_error_handler(Display*, XErrorEvent*) {
-  g_grab_failed = true;
+// X11 reports request errors asynchronously, including failed key grabs.
+bool g_x_request_failed = false;
+int record_x_error(Display*, XErrorEvent*) {
+  g_x_request_failed = true;
   return 0;
 }
 
@@ -74,17 +73,25 @@ void dispatch_hotkey(Time time) {
                                   nullptr, nullptr, nullptr);
 }
 
-void ungrab_hotkey(KeyCode key, unsigned int modifiers) {
-  const unsigned int masks[] = {0, LockMask, g_state.num_lock, LockMask | g_state.num_lock};
+void update_hotkey_grab(KeyCode key, unsigned int modifiers, bool grab) {
+  const unsigned int masks[] = {0, LockMask, g_state.num_lock,
+                                LockMask | g_state.num_lock};
   for (unsigned int mask : masks) {
-    XUngrabKey(g_state.display, key, modifiers | mask, g_state.root);
+    if (grab) {
+      XGrabKey(g_state.display, key, modifiers | mask, g_state.root, False,
+               GrabModeAsync, GrabModeAsync);
+    } else {
+      XUngrabKey(g_state.display, key, modifiers | mask, g_state.root);
+    }
   }
 }
 
 bool set_hotkey(FlValue* arguments) {
   Display* display = g_state.display;
   if (!arguments || fl_value_get_type(arguments) == FL_VALUE_TYPE_NULL) {
-    if (g_state.hotkey_key) ungrab_hotkey(g_state.hotkey_key, g_state.hotkey_modifiers);
+    if (g_state.hotkey_key) {
+      update_hotkey_grab(g_state.hotkey_key, g_state.hotkey_modifiers, false);
+    }
     XFlush(display);
     g_state.hotkey_key = 0;
     g_state.hotkey_down = false;
@@ -115,21 +122,19 @@ bool set_hotkey(FlValue* arguments) {
   if (modifiers & (LockMask | g_state.num_lock)) return false;
   if (key == g_state.hotkey_key && modifiers == g_state.hotkey_modifiers) return true;
 
-  XErrorHandler previous = XSetErrorHandler(grab_error_handler);
-  g_grab_failed = false;
-  const unsigned int masks[] = {0, LockMask, g_state.num_lock, LockMask | g_state.num_lock};
-  for (unsigned int mask : masks) {
-    XGrabKey(display, key, modifiers | mask, g_state.root, False,
-             GrabModeAsync, GrabModeAsync);
-  }
+  XErrorHandler previous = XSetErrorHandler(record_x_error);
+  g_x_request_failed = false;
+  update_hotkey_grab(key, modifiers, true);
   XSync(display, False);
-  if (g_grab_failed) {
-    ungrab_hotkey(key, modifiers);
+  if (g_x_request_failed) {
+    update_hotkey_grab(key, modifiers, false);
     XSync(display, False);
   }
   XSetErrorHandler(previous);
-  if (g_grab_failed) return false;
-  if (g_state.hotkey_key) ungrab_hotkey(g_state.hotkey_key, g_state.hotkey_modifiers);
+  if (g_x_request_failed) return false;
+  if (g_state.hotkey_key) {
+    update_hotkey_grab(g_state.hotkey_key, g_state.hotkey_modifiers, false);
+  }
   XFlush(display);
   g_state.hotkey_key = key;
   g_state.hotkey_modifiers = modifiers;
@@ -303,15 +308,48 @@ bool press_named_key(Display* display, const std::string& key) {
   return press_keycode(display, XKeysymToKeycode(display, sym));
 }
 
+bool select_all(Display* display, KeyCode ctrl, KeyCode a) {
+  const bool selected = send_key(display, ctrl, true) && press_keycode(display, a);
+  const bool released = send_key(display, ctrl, false);
+  XSync(display, False);
+  return selected && released;
+}
+
+bool select_all_with_hotkey_suspended(Display* display, KeyCode ctrl, KeyCode a) {
+  const XErrorHandler previous = XSetErrorHandler(record_x_error);
+  g_x_request_failed = false;
+  // Keep other clients from taking Ctrl+A while our grabs are suspended.
+  // Use the grabbing connection for every request until XUngrabServer.
+  XGrabServer(display);
+  update_hotkey_grab(a, ControlMask, false);
+  const bool selected = select_all(display, ctrl, a) && !g_x_request_failed;
+
+  g_x_request_failed = false;
+  update_hotkey_grab(a, ControlMask, true);
+  XSync(display, False);
+  const bool restored = !g_x_request_failed;
+  if (!restored) {
+    update_hotkey_grab(a, ControlMask, false);
+    g_state.hotkey_key = 0;
+    g_state.hotkey_down = false;
+  }
+  XUngrabServer(display);
+  XSync(display, False);
+  XSetErrorHandler(previous);
+  return selected && restored;
+}
+
 bool clear_field(Display* display) {
   KeyCode ctrl = XKeysymToKeycode(display, XK_Control_L);
   KeyCode a = XKeysymToKeycode(display, XK_a);
   KeyCode del = XKeysymToKeycode(display, XK_Delete);
   if (!ctrl || !a || !del) return false;
-  bool selected = send_key(display, ctrl, true) && press_keycode(display, a);
-  bool released = send_key(display, ctrl, false);
-  XSync(display, False);
-  return selected && released && target_ready() && press_keycode(display, del);
+  const bool hotkey_conflicts = g_state.hotkey_key == a &&
+                                g_state.hotkey_modifiers == ControlMask;
+  const bool selected = hotkey_conflicts
+      ? select_all_with_hotkey_suspended(display, ctrl, a)
+      : select_all(display, ctrl, a);
+  return selected && target_ready() && press_keycode(display, del);
 }
 
 FlMethodResponse* handle_method_call(FlMethodCall* call) {
