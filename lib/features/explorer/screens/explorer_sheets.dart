@@ -10,6 +10,7 @@ class _AddEntrySheet extends ConsumerStatefulWidget {
 
 class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   final _titleCtrl = TextEditingController();
+  final _titleFocusNode = FocusNode();
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
@@ -49,6 +50,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
       _service.rebuildEntryCache();
     }
     _titleCtrl.dispose();
+    _titleFocusNode.dispose();
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
     _urlCtrl.dispose();
@@ -66,14 +68,26 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     final template = await pickTemplate(context);
     if (!mounted || template == null) return;
     final next = template.id == 'login' ? null : template;
-    if (next == _template) return;
-    setState(() {
-      for (final ctrl in _templateFieldCtrls.values) {
-        ctrl.dispose();
-      }
-      _templateFieldCtrls.clear();
-      _template = next;
-    });
+    if (next != _template) {
+      setState(() {
+        for (final ctrl in _templateFieldCtrls.values) {
+          ctrl.dispose();
+        }
+        _templateFieldCtrls.clear();
+        _template = next;
+      });
+    }
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    _titleFocusNode.requestFocus();
+    final titleContext = _titleFocusNode.context;
+    if (titleContext != null && titleContext.mounted) {
+      await Scrollable.ensureVisible(
+        titleContext,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    }
   }
 
   TextEditingController _templateCtrl(String key) {
@@ -177,65 +191,74 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                 controller: scrollCtrl,
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
                 children: [
-                  // Template picker
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: _chooseTemplate,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _template == null
-                                ? Icons.key_rounded
-                                : templateIcon(_template!.icon),
-                            size: 18,
-                            color: colorScheme.primary,
+                  Column(
+                    children: [
+                      // Template picker
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _chooseTemplate,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _template == null
+                                    ? Icons.key_rounded
+                                    : templateIcon(_template!.icon),
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _template == null
+                                      ? l10n.tplLogin
+                                      : templateDisplayName(_template!, l10n),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                l10n.chooseTemplate,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 10),
-                          Text(
-                            _template == null
-                                ? l10n.tplLogin
-                                : templateDisplayName(_template!, l10n),
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            l10n.chooseTemplate,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colorScheme.primary,
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.expand_more_rounded,
-                            size: 18,
-                            color: colorScheme.primary,
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  // Template-only fields (standard keys use the inputs below)
-                  for (final field
-                      in _template?.fields ?? const <TemplateField>[])
-                    if (!AppConstants.standardKeys.contains(field.key)) ...[
-                      _templateFieldInput(field, l10n),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
+                      // Template-only fields (standard keys use the inputs below)
+                      for (final field
+                          in _template?.fields ?? const <TemplateField>[])
+                        if (!AppConstants.standardKeys.contains(field.key)) ...[
+                          _templateFieldInput(field, l10n),
+                          const SizedBox(height: 12),
+                        ],
+                      TextField(
+                        key: const ValueKey('entry-title'),
+                        controller: _titleCtrl,
+                        focusNode: _titleFocusNode,
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          labelText: l10n.title,
+                          prefixIcon: const Icon(Icons.title_rounded),
+                        ),
+                      ),
                     ],
-                  TextField(
-                    controller: _titleCtrl,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.title,
-                      prefixIcon: const Icon(Icons.title_rounded),
-                    ),
                   ),
                   const SizedBox(height: 12),
                   UsernameSuggestField(

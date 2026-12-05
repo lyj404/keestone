@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,49 +80,72 @@ void main() {
       if (layout == 'narrow') {
         await tester.tap(find.text('Add Entry'));
         await tester.pumpAndSettle();
-      } else {
-        expect(find.text('Login'), findsOneWidget);
-        final title = find.widgetWithText(TextField, 'Title');
-        await tester.enterText(title, 'Example entry');
-        await tester.tap(find.text('Choose Template'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Secure Note'));
-        await tester.pumpAndSettle();
-        expect(find.widgetWithText(TextField, 'Note Content'), findsOneWidget);
-
-        await tester.tap(find.text('Choose Template'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Login'));
-        await tester.pumpAndSettle();
-        expect(find.text('Login'), findsOneWidget);
-        expect(find.widgetWithText(TextField, 'Note Content'), findsNothing);
-        expect(
-          tester.widget<TextField>(title).controller!.text,
-          'Example entry',
-        );
-
-        await tester.tap(find.text('Choose Template'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Secure Note'));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Note Content'),
-          'template value',
-        );
       }
 
       final sheet = find.byType(DraggableScrollableSheet);
+      final formScroll = find
+          .descendant(of: sheet, matching: find.byType(Scrollable))
+          .first;
+      final picker = find.text('Choose Template');
+      final title = find.widgetWithText(TextField, 'Title');
+      final note = find.widgetWithText(TextField, 'Note Content');
+
+      void expectTitleFocused() {
+        final editableTitle = find.descendant(
+          of: title,
+          matching: find.byType(EditableText),
+        );
+        expect(
+          tester.widget<EditableText>(editableTitle).focusNode.hasPrimaryFocus,
+          isTrue,
+        );
+      }
+
+      Future<void> selectTemplate(String name) async {
+        final pointer = layout == 'wide'
+            ? PointerDeviceKind.mouse
+            : PointerDeviceKind.touch;
+        await tester.tap(picker, kind: pointer);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, name), kind: pointer);
+        await tester.pumpAndSettle();
+        expectTitleFocused();
+      }
+
+      expectTitleFocused();
+      await selectTemplate('Login');
+      await selectTemplate('Secure Note');
+      tester.testTextInput.enterText('Example entry');
+      await tester.pump();
+      await tester.enterText(note, 'template value');
+      await selectTemplate('Secure Note');
+      expect(tester.widget<TextField>(note).controller!.text, 'template value');
+
+      await selectTemplate('Login');
+      expect(note, findsNothing);
+      expect(tester.widget<TextField>(title).controller!.text, 'Example entry');
+
+      if (layout == 'narrow') {
+        addTearDown(tester.view.resetViewInsets);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await tester.pumpAndSettle();
+        await selectTemplate('Credit Card');
+        expect(title.hitTestable(), findsOneWidget);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(picker, -160, scrollable: formScroll);
+        await tester.pumpAndSettle();
+        await selectTemplate('Login');
+      } else {
+        await selectTemplate('Secure Note');
+        await tester.enterText(note, 'template value');
+      }
+
       final addField = find.descendant(
         of: sheet,
         matching: find.text('Add Field'),
       );
-      await tester.scrollUntilVisible(
-        addField,
-        160,
-        scrollable: find
-            .descendant(of: sheet, matching: find.byType(Scrollable))
-            .first,
-      );
+      await tester.scrollUntilVisible(addField, 160, scrollable: formScroll);
       await tester.tap(addField);
       await tester.pumpAndSettle();
 
