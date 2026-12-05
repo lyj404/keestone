@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:kpasslib/kpasslib.dart';
@@ -295,6 +297,9 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       return false;
     }
     if (session != _session || !_service.isOpen) return false;
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    // Schedule publication independently of the remote sync result.
+    if (isAndroid) _maybeWriteAutofillSnapshot();
     final _SyncTarget? target;
     try {
       target = await _resolveProfileById(_currentWebDavProfileId);
@@ -385,7 +390,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
         return false;
       }
     }
-    _maybeWriteAutofillSnapshot();
+    if (!isAndroid) _maybeWriteAutofillSnapshot();
     return true;
   }
 
@@ -424,6 +429,9 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       if (!_service.isOpen) {
         _ref.read(syncStateProvider.notifier).state = SyncState.error;
         return;
+      }
+      if (savedBytes == null && defaultTargetPlatform == TargetPlatform.android) {
+        _maybeWriteAutofillSnapshot();
       }
       final newInfo = await _upload(target, bytes, force: true);
       if (session != _session) return;
@@ -504,6 +512,9 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       if (!_service.isOpen) {
         _ref.read(syncStateProvider.notifier).state = SyncState.error;
         return;
+      }
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        _maybeWriteAutofillSnapshot();
       }
 
       // Probe the remote so an existing database is treated as a conflict
@@ -656,6 +667,10 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     _ref.read(autoSaveProvider.notifier).cancelTimer();
     // An in-flight sync cannot complete once the database is locked.
     _ref.read(syncStateProvider.notifier).state = SyncState.idle;
+    // Remove Android credentials even if an in-flight save is waiting on WebDAV.
+    final autofillCleanup = defaultTargetPlatform == TargetPlatform.android
+        ? _maybeDeleteAutofillSnapshot(reason: 'lock')
+        : null;
 
     // Wait out any in-flight save (including chained follow-up rounds that
     // re-register _saveInFlight) so its upload completes before we snapshot
@@ -709,7 +724,10 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       }
     }
 
-    final cleanup = _finishClose(clearLastOpened: false);
+    final cleanup = _finishClose(
+      clearLastOpened: false,
+      autofillCleanup: autofillCleanup,
+    );
     if (target != null && path != null && bytes.isNotEmpty) {
       unawaited(
         _uploadEncryptedBytes(
@@ -821,7 +839,10 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     ]);
   }
 
-  Future<void> _finishClose({bool clearLastOpened = true}) {
+  Future<void> _finishClose({
+    bool clearLastOpened = true,
+    Future<void>? autofillCleanup,
+  }) {
     ++_session;
     _saveInFlight = null;
     _service.close();
@@ -832,9 +853,11 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     _ref.read(activeEntryProvider.notifier).state = null;
     _ref.read(openedFromCloudProvider.notifier).state = false;
     _ref.read(syncStateProvider.notifier).state = SyncState.idle;
-    final cleanup = _maybeDeleteAutofillSnapshot(
-      reason: clearLastOpened ? 'close' : 'lock',
-    );
+    final cleanup =
+        autofillCleanup ??
+        _maybeDeleteAutofillSnapshot(
+          reason: clearLastOpened ? 'close' : 'lock',
+        );
     if (clearLastOpened) {
       unawaited(_ref.read(recentFilesServiceProvider).clearLastOpenedFile());
     }
