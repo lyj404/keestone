@@ -514,6 +514,7 @@
   "selectedCount": "已选择 {count} 项",
   "cancelSelection": "取消选择",
   "selectAll": "全选",
+  "deselectAll": "取消全选",
   "batchDeleteConfirm": "确定删除选中的 {count} 个条目吗？",
   "batchTagTitle": "编辑标签",
   "batchTagHint": "输入标签名称",

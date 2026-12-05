@@ -1314,6 +1314,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get selectAll => '全选';
 
   @override
+  String get deselectAll => '取消全选';
+
+  @override
   String batchDeleteConfirm(Object count) {
     return '确定删除选中的 $count 个条目吗？';
   }

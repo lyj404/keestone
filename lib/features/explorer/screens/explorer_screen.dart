@@ -206,6 +206,19 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
     final selectedEntries = ref.watch(selectedEntriesProvider);
     final sortOption = ref.watch(entrySortOptionProvider);
 
+    bool isEntireListSelected(Set<KdbxEntry> selection) =>
+        entries.isNotEmpty && entries.every(selection.contains);
+
+    final allEntriesSelected = isEntireListSelected(selectedEntries);
+    final onToggleSelectAll = entries.isEmpty
+        ? null
+        : () {
+            final selection = ref.read(selectedEntriesProvider.notifier);
+            selection.state = isEntireListSelected(selection.state)
+                ? <KdbxEntry>{}
+                : entries.toSet();
+          };
+
     void onEntrySelect(KdbxEntry entry) {
       ref.read(selectedEntryProvider.notifier).state = entry;
       ref.read(activeEntryProvider.notifier).state = entry;
@@ -309,7 +322,8 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
           selectedEntries: selectedEntries,
           onToggleMultiSelect: _toggleMultiSelect,
           onToggleEntrySelection: _toggleEntrySelection,
-          onSelectAll: () => _selectAllEntries(entries),
+          allEntriesSelected: allEntriesSelected,
+          onToggleSelectAll: onToggleSelectAll,
           onCancelSelection: _cancelSelection,
           onBatchDelete: () => _batchDelete(context, ref),
           onBatchMove: () => _batchMove(context, ref),
@@ -419,7 +433,8 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
         selectedEntries: selectedEntries,
         onToggleMultiSelect: _toggleMultiSelect,
         onToggleEntrySelection: _toggleEntrySelection,
-        onSelectAll: () => _selectAllEntries(entries),
+        allEntriesSelected: allEntriesSelected,
+        onToggleSelectAll: onToggleSelectAll,
         onCancelSelection: _cancelSelection,
         onBatchDelete: () => _batchDelete(context, ref),
         onBatchMove: () => _batchMove(context, ref),

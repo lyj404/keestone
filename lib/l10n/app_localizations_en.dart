@@ -1352,6 +1352,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectAll => 'Select all';
 
   @override
+  String get deselectAll => 'Deselect all';
+
+  @override
   String batchDeleteConfirm(Object count) {
     return 'Delete $count selected entries?';
   }

@@ -40,7 +40,8 @@ class _WideLayout extends ConsumerWidget {
   final Set<KdbxEntry> selectedEntries;
   final VoidCallback onToggleMultiSelect;
   final ValueChanged<KdbxEntry> onToggleEntrySelection;
-  final VoidCallback onSelectAll;
+  final bool allEntriesSelected;
+  final VoidCallback? onToggleSelectAll;
   final VoidCallback onCancelSelection;
   final VoidCallback onBatchDelete;
   final VoidCallback onBatchMove;
@@ -85,7 +86,8 @@ class _WideLayout extends ConsumerWidget {
     required this.selectedEntries,
     required this.onToggleMultiSelect,
     required this.onToggleEntrySelection,
-    required this.onSelectAll,
+    required this.allEntriesSelected,
+    this.onToggleSelectAll,
     required this.onCancelSelection,
     required this.onBatchDelete,
     required this.onBatchMove,
@@ -230,148 +232,104 @@ class _WideLayout extends ConsumerWidget {
                         ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: isMultiSelect
-                            ? Text(
-                                l10n.selectedCount(selectedEntries.length),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                ),
-                              )
-                            : _BreadcrumbBar(breadcrumbs: breadcrumbs),
+                        child: _BreadcrumbBar(breadcrumbs: breadcrumbs),
                       ),
                       const Spacer(),
-                      if (isMultiSelect) ...[
+                      _ToolbarButton(
+                        icon: Icons.save_outlined,
+                        tooltip: l10n.save,
+                        onPressed: onSave,
+                        showDot: isDirty,
+                        isLoading: isSaving,
+                      ),
+                      if (canSyncToCloud)
                         _ToolbarButton(
-                          icon: Icons.close_rounded,
-                          tooltip: l10n.cancel,
-                          onPressed: onCancelSelection,
+                          icon: Icons.cloud_upload_outlined,
+                          tooltip: l10n.syncToCloud,
+                          onPressed: () => _syncToCloud(context),
                         ),
-                        _ToolbarButton(
-                          icon: Icons.select_all_rounded,
-                          tooltip: l10n.selectAll,
-                          onPressed: onSelectAll,
+                      _ToolbarButton(
+                        icon: Icons.file_upload_outlined,
+                        tooltip: l10n.importCsv,
+                        onPressed: onImportCsv,
+                      ),
+                      _ToolbarButton(
+                        icon: Icons.file_download_outlined,
+                        tooltip: l10n.exportCsv,
+                        onPressed: onExportCsv,
+                      ),
+                      _ToolbarButton(
+                        icon: Icons.save_as_outlined,
+                        tooltip: l10n.exportKdbx,
+                        onPressed: onExportKdbx,
+                      ),
+                      _ToolbarButton(
+                        icon: Icons.health_and_safety_outlined,
+                        tooltip: l10n.passwordHealth,
+                        onPressed: () => context.push('/audit'),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: l10n.more,
+                        icon: Icon(
+                          Icons.more_vert,
+                          size: 20,
+                          color: colorScheme.onSurfaceVariant,
                         ),
-                        _ToolbarButton(
-                          icon: Icons.delete_outline_rounded,
-                          tooltip: l10n.batchDelete,
-                          onPressed: selectedEntries.isNotEmpty
-                              ? onBatchDelete
-                              : null,
-                        ),
-                        _ToolbarButton(
-                          icon: Icons.drive_file_move_rounded,
-                          tooltip: l10n.batchMove,
-                          onPressed: selectedEntries.isNotEmpty
-                              ? onBatchMove
-                              : null,
-                        ),
-                        _ToolbarButton(
-                          icon: Icons.label_outline_rounded,
-                          tooltip: l10n.batchTag,
-                          onPressed: selectedEntries.isNotEmpty
-                              ? onBatchTag
-                              : null,
-                        ),
-                      ] else ...[
-                        _ToolbarButton(
-                          icon: Icons.save_outlined,
-                          tooltip: l10n.save,
-                          onPressed: onSave,
-                          showDot: isDirty,
-                          isLoading: isSaving,
-                        ),
-                        if (canSyncToCloud)
-                          _ToolbarButton(
-                            icon: Icons.cloud_upload_outlined,
-                            tooltip: l10n.syncToCloud,
-                            onPressed: () => _syncToCloud(context),
-                          ),
-                        _ToolbarButton(
-                          icon: Icons.file_upload_outlined,
-                          tooltip: l10n.importCsv,
-                          onPressed: onImportCsv,
-                        ),
-                        _ToolbarButton(
-                          icon: Icons.file_download_outlined,
-                          tooltip: l10n.exportCsv,
-                          onPressed: onExportCsv,
-                        ),
-                        _ToolbarButton(
-                          icon: Icons.save_as_outlined,
-                          tooltip: l10n.exportKdbx,
-                          onPressed: onExportKdbx,
-                        ),
-                        _ToolbarButton(
-                          icon: Icons.health_and_safety_outlined,
-                          tooltip: l10n.passwordHealth,
-                          onPressed: () => context.push('/audit'),
-                        ),
-                        PopupMenuButton<String>(
-                          tooltip: l10n.more,
-                          icon: Icon(
-                            Icons.more_vert,
-                            size: 20,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          onSelected: (v) {
-                            switch (v) {
-                              case 'sync_down':
-                                _syncFromCloud(context);
-                              case 'settings':
-                                context.push('/settings');
-                              case 'about':
-                                context.push('/about');
-                              case 'close':
-                                onClose();
-                              case 'batch_select':
-                                onToggleMultiSelect();
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            if (isOpenedFromCloud)
-                              PopupMenuItem(
-                                value: 'sync_down',
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.cloud_download_rounded,
-                                  ),
-                                  title: Text(l10n.syncFromCloud),
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
+                        onSelected: (v) {
+                          switch (v) {
+                            case 'sync_down':
+                              _syncFromCloud(context);
+                            case 'settings':
+                              context.push('/settings');
+                            case 'about':
+                              context.push('/about');
+                            case 'close':
+                              onClose();
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (isOpenedFromCloud)
+                            PopupMenuItem(
+                              value: 'sync_down',
+                              child: ListTile(
+                                leading: const Icon(
+                                  Icons.cloud_download_rounded,
                                 ),
-                              ),
-                            const PopupMenuDivider(),
-                            PopupMenuItem(
-                              value: 'settings',
-                              child: ListTile(
-                                leading: const Icon(Icons.settings_rounded),
-                                title: Text(l10n.settings),
+                                title: Text(l10n.syncFromCloud),
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
                               ),
                             ),
-                            PopupMenuItem(
-                              value: 'about',
-                              child: ListTile(
-                                leading: const Icon(Icons.info_outline_rounded),
-                                title: Text(l10n.about),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem(
+                            value: 'settings',
+                            child: ListTile(
+                              leading: const Icon(Icons.settings_rounded),
+                              title: Text(l10n.settings),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
                             ),
-                            PopupMenuItem(
-                              value: 'close',
-                              child: ListTile(
-                                leading: const Icon(Icons.close_rounded),
-                                title: Text(l10n.closeDatabase),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
+                          ),
+                          PopupMenuItem(
+                            value: 'about',
+                            child: ListTile(
+                              leading: const Icon(Icons.info_outline_rounded),
+                              title: Text(l10n.about),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                          PopupMenuItem(
+                            value: 'close',
+                            child: ListTile(
+                              leading: const Icon(Icons.close_rounded),
+                              title: Text(l10n.closeDatabase),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -393,9 +351,13 @@ class _WideLayout extends ConsumerWidget {
                       ),
                       if (isMultiSelect) ...[
                         _ToolbarButton(
-                          icon: Icons.select_all_rounded,
-                          tooltip: l10n.selectAll,
-                          onPressed: onSelectAll,
+                          icon: allEntriesSelected
+                              ? Icons.deselect_rounded
+                              : Icons.select_all_rounded,
+                          tooltip: allEntriesSelected
+                              ? l10n.deselectAll
+                              : l10n.selectAll,
+                          onPressed: onToggleSelectAll,
                         ),
                         _ToolbarButton(
                           icon: Icons.delete_outline_rounded,
@@ -423,16 +385,18 @@ class _WideLayout extends ConsumerWidget {
                           sortOption: sortOption,
                           onSortChanged: onSortChanged,
                         ),
-                        _ToolbarButton(
-                          icon: Icons.add_rounded,
-                          tooltip: l10n.addEntry,
-                          onPressed: currentGroup != null ? onAddEntry : null,
-                        ),
-                        _ToolbarButton(
-                          icon: Icons.create_new_folder_rounded,
-                          tooltip: l10n.addGroup,
-                          onPressed: currentGroup != null ? onAddGroup : null,
-                        ),
+                        if (onAddEntry != null)
+                          _ToolbarButton(
+                            icon: Icons.add_rounded,
+                            tooltip: l10n.addEntry,
+                            onPressed: currentGroup != null ? onAddEntry : null,
+                          ),
+                        if (onAddGroup != null)
+                          _ToolbarButton(
+                            icon: Icons.create_new_folder_rounded,
+                            tooltip: l10n.addGroup,
+                            onPressed: currentGroup != null ? onAddGroup : null,
+                          ),
                       ],
                       _ToolbarButton(
                         icon: isMultiSelect

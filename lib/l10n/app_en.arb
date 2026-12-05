@@ -469,6 +469,7 @@
   "selectedCount": "{count} selected",
   "cancelSelection": "Cancel",
   "selectAll": "Select all",
+  "deselectAll": "Deselect all",
   "batchDeleteConfirm": "Delete {count} selected entries?",
   "batchTagTitle": "Edit tags",
   "batchTagHint": "Enter tag name",

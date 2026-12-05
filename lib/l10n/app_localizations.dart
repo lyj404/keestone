@@ -2581,6 +2581,12 @@ abstract class AppLocalizations {
   /// **'全选'**
   String get selectAll;
 
+  /// No description provided for @deselectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消全选'**
+  String get deselectAll;
+
   /// No description provided for @batchDeleteConfirm.
   ///
   /// In zh, this message translates to:

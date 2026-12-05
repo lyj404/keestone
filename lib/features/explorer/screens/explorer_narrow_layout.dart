@@ -40,7 +40,8 @@ class _NarrowLayout extends ConsumerStatefulWidget {
   final Set<KdbxEntry> selectedEntries;
   final VoidCallback onToggleMultiSelect;
   final ValueChanged<KdbxEntry> onToggleEntrySelection;
-  final VoidCallback onSelectAll;
+  final bool allEntriesSelected;
+  final VoidCallback? onToggleSelectAll;
   final VoidCallback onCancelSelection;
   final VoidCallback onBatchDelete;
   final VoidCallback onBatchMove;
@@ -86,7 +87,8 @@ class _NarrowLayout extends ConsumerStatefulWidget {
     required this.selectedEntries,
     required this.onToggleMultiSelect,
     required this.onToggleEntrySelection,
-    required this.onSelectAll,
+    required this.allEntriesSelected,
+    this.onToggleSelectAll,
     required this.onCancelSelection,
     required this.onBatchDelete,
     required this.onBatchMove,
@@ -251,9 +253,15 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
         title: Text(l10n.selectedCount(widget.selectedEntries.length)),
         actions: [
           IconButton(
-            icon: const Icon(Icons.select_all_rounded),
-            tooltip: l10n.selectAll,
-            onPressed: widget.onSelectAll,
+            icon: Icon(
+              widget.allEntriesSelected
+                  ? Icons.deselect_rounded
+                  : Icons.select_all_rounded,
+            ),
+            tooltip: widget.allEntriesSelected
+                ? l10n.deselectAll
+                : l10n.selectAll,
+            onPressed: widget.onToggleSelectAll,
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline_rounded),

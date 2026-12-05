@@ -795,10 +795,6 @@ extension _ExplorerActions on _ExplorerBodyState {
     ref.read(selectedEntriesProvider.notifier).state = newSet;
   }
 
-  void _selectAllEntries(List<KdbxEntry> entries) {
-    ref.read(selectedEntriesProvider.notifier).state = {...entries};
-  }
-
   void _cancelSelection() {
     ref.read(isMultiSelectModeProvider.notifier).state = false;
     ref.read(selectedEntriesProvider.notifier).state = {};
