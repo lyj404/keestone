@@ -82,6 +82,7 @@ class AutoTypeService {
   /// Persist before changing the runtime state so a failed write leaves the
   /// switch and hotkey listener at their previous setting.
   Future<void> setEnabled(bool enabled) async {
+    if (!autotypePlatformSupported) return;
     await initialize();
     if (!ref.mounted || _updating || _enabled == enabled) return;
     _updating = true;
@@ -101,8 +102,8 @@ class AutoTypeService {
 
   Future<void> _applyEnabled(bool enabled) async {
     _enableGeneration++;
-    _enabled = enabled;
-    if (enabled && autotypePlatformSupported && !autotypeSessionUnsupported) {
+    _enabled = enabled && autotypePlatformSupported;
+    if (_enabled && !autotypeSessionUnsupported) {
       _hotkeySub ??= AutoTypeNative.hotkeyPressed.listen(_onHotkey);
       _hotkeyRegistered = await AutoTypeNative.setHotkey(_hotkey);
     } else {
@@ -115,6 +116,7 @@ class AutoTypeService {
 
   /// The runner keeps the previous registration if the replacement is taken.
   Future<bool> setHotkey(AutoTypeHotkey hotkey) async {
+    if (!autotypePlatformSupported) return false;
     await initialize();
     if (!ref.mounted || _updating) return false;
     if (hotkey.encode() == _hotkey.encode() && (!_enabled || _hotkeyRegistered)) {

@@ -488,7 +488,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'AutoType is not supported on Wayland sessions — please use X11';
 
   @override
-  String get autotypeRequestPermission => 'Allow AutoType input';
+  String get autotypeMacPaused =>
+      'AutoType is temporarily unavailable on macOS.';
 
   @override
   String get autotypePermissionRequired =>

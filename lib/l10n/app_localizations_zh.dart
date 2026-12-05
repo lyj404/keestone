@@ -479,7 +479,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autotypeWaylandDisabled => 'Wayland 会话不支持自动输入，请使用 X11 会话';
 
   @override
-  String get autotypeRequestPermission => '授权自动输入';
+  String get autotypeMacPaused => 'macOS 上的自动输入暂时停用。';
 
   @override
   String get autotypePermissionRequired =>

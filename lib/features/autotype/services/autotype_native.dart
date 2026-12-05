@@ -9,12 +9,10 @@ import '../data/autotype_sequence.dart';
 import '../data/autotype_hotkey.dart';
 
 /// Whether the current platform supports the native side of AutoType.
-/// Windows registers the global hotkey and types via SendInput; macOS uses
-/// a Carbon hotkey + CGEvent typing (requires Accessibility permission);
-/// Linux supports X11 sessions only (Wayland cannot inject input).
+/// Windows uses SendInput and Linux supports X11 sessions.
+/// macOS AutoType is paused while focus validation moves to a helper process.
 bool get autotypePlatformSupported =>
     defaultTargetPlatform == TargetPlatform.windows ||
-    defaultTargetPlatform == TargetPlatform.macOS ||
     defaultTargetPlatform == TargetPlatform.linux;
 
 /// Whether the current Linux session runs Wayland, which cannot support
@@ -83,9 +81,6 @@ class AutoTypeNative {
   static Future<bool> targetReady() => _flag('targetReady');
 
   static Future<void> endSession() => _channel.invokeMethod('endSession');
-
-  static Future<bool> requestInputPermission() =>
-      _flag('requestInputPermission');
 
   static Future<bool> _flag(String method, [int? id]) async =>
       await _channel.invokeMethod<bool>(method, id) ?? false;

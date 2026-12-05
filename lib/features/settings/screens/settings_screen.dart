@@ -516,6 +516,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final status = ref.watch(autoTypeStatusProvider);
+    final supported = autotypePlatformSupported;
     return _SectionCard(
       brightness: brightness,
       child: Column(
@@ -543,41 +544,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(
-                      l10n.autotypeSettingsSubtitle,
+                      supported
+                          ? l10n.autotypeSettingsSubtitle
+                          : l10n.autotypeMacPaused,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
-              Switch.adaptive(
-                value: status.enabled,
-                onChanged: autotypeSessionUnsupported || status.updating
-                    ? null
-                    : (v) async {
-                  final service = ref.read(autoTypeServiceProvider);
-                  try {
-                    await service.setEnabled(v);
-                  } catch (_) {
-                    if (mounted) {
-                      showToast(context, l10n.saveFailed, isError: true);
-                    }
-                    return;
-                  }
-                  if (v && mounted) {
-                    final registered = service.status.hotkeyRegistered;
-                    showToast(
-                      context,
-                      registered
-                          ? l10n.autotypeHotkeyOk(service.status.hotkey.label)
-                          : l10n.autotypeHotkeyFail,
-                      isError: !registered,
-                    );
-                  }
-                },
-              ),
+              if (supported)
+                Switch.adaptive(
+                  value: status.enabled,
+                  onChanged: autotypeSessionUnsupported || status.updating
+                      ? null
+                      : (v) async {
+                          final service = ref.read(autoTypeServiceProvider);
+                          try {
+                            await service.setEnabled(v);
+                          } catch (_) {
+                            if (mounted) {
+                              showToast(context, l10n.saveFailed, isError: true);
+                            }
+                            return;
+                          }
+                          if (v && mounted) {
+                            final registered = service.status.hotkeyRegistered;
+                            showToast(
+                              context,
+                              registered
+                                  ? l10n.autotypeHotkeyOk(service.status.hotkey.label)
+                                  : l10n.autotypeHotkeyFail,
+                              isError: !registered,
+                            );
+                          }
+                        },
+                ),
             ],
           ),
-          if (!autotypeSessionUnsupported)
+          if (supported && !autotypeSessionUnsupported)
             TextButton(
               onPressed: status.updating ? null : () async {
                 final shortcut = await showAutoTypeHotkeyDialog(context, status.hotkey);
@@ -592,21 +596,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 }
               },
               child: ButtonLabel(l10n.autotypeHotkeyEdit(status.hotkey.label)),
-            ),
-          if (Platform.isMacOS && status.enabled)
-            TextButton(
-              onPressed: () async {
-                bool granted;
-                try {
-                  granted = await AutoTypeNative.requestInputPermission();
-                } catch (_) {
-                  granted = false;
-                }
-                if (!granted && mounted) {
-                  showToast(context, l10n.autotypePermissionRequired, isError: true);
-                }
-              },
-              child: ButtonLabel(l10n.autotypeRequestPermission),
             ),
           if (status.enabled && status.hotkeyRegistered) ...[
             const SizedBox(height: 4),

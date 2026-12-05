@@ -145,7 +145,7 @@
   "autotypeHotkeyReset": "Restore default",
   "autotypeHotkeyFail": "Hotkey registration failed — it may be taken by another app",
   "autotypeWaylandDisabled": "AutoType is not supported on Wayland sessions — please use X11",
-  "autotypeRequestPermission": "Allow AutoType input",
+  "autotypeMacPaused": "AutoType is temporarily unavailable on macOS.",
   "autotypePermissionRequired": "Allow KeeStone to send keystrokes in System Settings under Privacy & Security → Accessibility.",
   "autotypeTargetUnavailable": "AutoType stopped because it could not confirm the original input window.",
   "autotypeInputFailed": "AutoType stopped because the system or target window could not accept keystrokes.",

@@ -166,6 +166,26 @@ void main() {
     expect(third.read(autoTypeStatusProvider).hotkeyRegistered, isFalse);
   });
 
+  test('paused macOS AutoType preserves the saved preferences', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    store.value = 'true';
+    const savedHotkey = '["K",3,"K"]';
+    store.values['autotype_hotkey'] = savedHotkey;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final service = container.read(autoTypeServiceProvider);
+
+    await service.initialize();
+    await service.setEnabled(false);
+    expect(await service.setHotkey(AutoTypeHotkey.standard), isFalse);
+
+    expect(service.status.enabled, isFalse);
+    expect(service.status.hotkeyRegistered, isFalse);
+    expect(store.value, 'true');
+    expect(store.values['autotype_hotkey'], savedHotkey);
+    expect(calls, isEmpty);
+  });
+
   test('persists a changed shortcut and registers it after restart', () async {
     final (service, _) = await openFixture();
     final custom = AutoTypeHotkey.decode('["F8",5,null]');

@@ -175,7 +175,7 @@
   "autotypeHotkeyReset": "恢复默认",
   "autotypeHotkeyFail": "热键注册失败，可能被其它程序占用",
   "autotypeWaylandDisabled": "Wayland 会话不支持自动输入，请使用 X11 会话",
-  "autotypeRequestPermission": "授权自动输入",
+  "autotypeMacPaused": "macOS 上的自动输入暂时停用。",
   "autotypePermissionRequired": "请在系统设置的「隐私与安全性 → 辅助功能」中允许 KeeStone 发送按键。",
   "autotypeTargetUnavailable": "无法确认原来的输入窗口，已停止自动输入。",
   "autotypeInputFailed": "系统或目标窗口无法接收按键，已停止自动输入。",

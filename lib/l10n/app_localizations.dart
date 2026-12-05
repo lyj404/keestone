@@ -973,11 +973,11 @@ abstract class AppLocalizations {
   /// **'Wayland 会话不支持自动输入，请使用 X11 会话'**
   String get autotypeWaylandDisabled;
 
-  /// No description provided for @autotypeRequestPermission.
+  /// No description provided for @autotypeMacPaused.
   ///
   /// In zh, this message translates to:
-  /// **'授权自动输入'**
-  String get autotypeRequestPermission;
+  /// **'macOS 上的自动输入暂时停用。'**
+  String get autotypeMacPaused;
 
   /// No description provided for @autotypePermissionRequired.
   ///
