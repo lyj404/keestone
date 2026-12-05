@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 
+import '../../../core/theme/theme_seed.dart';
 import '../data/autotype_sequence.dart';
 import '../data/autotype_hotkey.dart';
 
@@ -93,6 +94,8 @@ class AutoTypeNative {
     required String cancel,
     required String hotkey,
     required List<List<String>> entries,
+    ({bool dark, ThemeSeed seed, String locale, String fontLanguage})?
+    windowsAppearance,
   }) => _channel.invokeMethod<int>('showPicker', {
     'title': title,
     'search': search,
@@ -100,6 +103,12 @@ class AutoTypeNative {
     'cancel': cancel,
     'hotkey': hotkey,
     'entries': entries,
+    if (windowsAppearance case final appearance?) ...{
+      'dark': appearance.dark,
+      'seed': appearance.seed.name,
+      'locale': appearance.locale,
+      'fontLanguage': appearance.fontLanguage,
+    },
   });
 
   static Future<void> cancelPicker() => _channel.invokeMethod('cancelPicker');

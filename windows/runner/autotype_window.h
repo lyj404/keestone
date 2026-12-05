@@ -16,7 +16,7 @@ class AutoTypeWindow {
  public:
   static bool Initialize(flutter::BinaryMessenger* messenger);
   static void Shutdown();
-  static bool HandlePickerMessage(MSG* message);
+  static void ReportPickerActivity(const MSG& message);
 
   AutoTypeWindow(const AutoTypeWindow&) = delete;
   AutoTypeWindow& operator=(const AutoTypeWindow&) = delete;
@@ -33,6 +33,7 @@ class AutoTypeWindow {
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   bool TargetExists() const;
+  bool HotkeyReleased() const;
   bool TargetReady() const;
   bool TypeText(const std::string& text);
   bool SetHotkey(const flutter::EncodableValue* arguments);

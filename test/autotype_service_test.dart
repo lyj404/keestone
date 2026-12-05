@@ -355,6 +355,26 @@ void main() {
   );
 
   test(
+    'locking the vault while the picker is open discards its choice',
+    () async {
+      final (service, database) = await openFixture();
+      final opened = Completer<KdbxEntry>();
+      final picked = Completer<KdbxEntry?>();
+      service.pickEntry = (entries, _) {
+        opened.complete(entries.single);
+        return picked.future;
+      };
+      await hotkey(1);
+      final candidate = await opened.future;
+      database.lockForTest();
+      picked.complete(candidate);
+      await ended.future;
+      expect(inputMethods(), isEmpty);
+      expect(reported.isCompleted, isFalse);
+    },
+  );
+
+  test(
     'excludes recycled and nested entries, and includes restored entries',
     () async {
       late KdbxEntry active;

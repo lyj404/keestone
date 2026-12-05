@@ -15,9 +15,11 @@ import 'app.dart';
 import 'core/crypto/crypto_service.dart';
 import 'core/providers/auto_lock_provider.dart';
 import 'core/providers/global_container.dart';
+import 'core/providers/locale_provider.dart';
 import 'features/autofill/services/autofill_method_handler.dart';
 import 'features/autotype/providers/autotype_provider.dart';
 import 'features/autotype/services/autotype_native.dart';
+import 'features/autotype/widgets/autotype_picker.dart';
 import 'core/utils/clipboard_utils.dart';
 import 'core/utils/legacy_migration.dart';
 import 'core/utils/logger.dart';
@@ -54,6 +56,9 @@ Future<void> _logAppVersion() async {
     'osVersion=${Platform.operatingSystemVersion}',
   );
 }
+
+@pragma('vm:entry-point')
+Future<void> autoTypePickerMain() => runAutoTypePicker();
 
 void main() {
   // Everything below runs in a guarded zone so uncaught async errors are
@@ -158,7 +163,12 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
     service.pickEntry = (candidates, canContinue) async {
       final context = rootNavigatorKey.currentContext;
       final l10n = context == null ? null : AppLocalizations.of(context);
-      if (!mounted || _closing || _quitting || l10n == null || !canContinue()) {
+      if (!mounted ||
+          _closing ||
+          _quitting ||
+          context == null ||
+          l10n == null ||
+          !canContinue()) {
         return null;
       }
 
@@ -189,6 +199,16 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
           noResults: l10n.noResults,
           cancel: l10n.cancel,
           hotkey: service.status.hotkey.label,
+          windowsAppearance: Platform.isWindows
+              ? (
+                  dark: Theme.of(context).brightness == Brightness.dark,
+                  seed: ref.read(themeSeedProvider),
+                  locale: l10n.localeName,
+                  fontLanguage: (ref.read(localeProvider) ??
+                          WidgetsBinding.instance.platformDispatcher.locale)
+                      .languageCode,
+                )
+              : null,
           entries: [
             for (final entry in candidates)
               [
