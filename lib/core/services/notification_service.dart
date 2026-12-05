@@ -66,6 +66,15 @@ class NotificationService {
   Future<void> showExpiryNotification({
     required String title,
     required String body,
+  }) => _showNotification(id: 0, title: title, body: body);
+
+  Future<void> showAutoTypeError({required String title, required String body}) =>
+      _showNotification(id: 1, title: title, body: body);
+
+  Future<void> _showNotification({
+    required int id,
+    required String title,
+    required String body,
   }) async {
     if (!_initialized) await init();
 
@@ -75,13 +84,13 @@ class NotificationService {
     }
 
     if (Platform.isLinux) {
-      await _showLinuxNotification(title, body);
+      await _showLinuxNotification(id, title, body);
       return;
     }
 
     if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       await _plugin.show(
-        id: 0,
+        id: id,
         title: title,
         body: body,
         notificationDetails: NotificationDetails(
@@ -116,10 +125,10 @@ class NotificationService {
   }
 
   /// Linux: use flutter_local_notifications plugin instead of spawning a process.
-  Future<void> _showLinuxNotification(String title, String body) async {
+  Future<void> _showLinuxNotification(int id, String title, String body) async {
     try {
       await _plugin.show(
-        id: 0,
+        id: id,
         title: title,
         body: body,
         notificationDetails: const NotificationDetails(

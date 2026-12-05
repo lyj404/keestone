@@ -922,14 +922,44 @@ abstract class AppLocalizations {
   /// No description provided for @autotypeSettingsSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'全局热键 Ctrl+Alt+A 呼出条目选择并自动键入（Linux 仅支持 X11 会话）'**
+  /// **'使用全局快捷键呼出条目选择并自动键入（Linux 仅支持 X11 会话）'**
   String get autotypeSettingsSubtitle;
 
   /// No description provided for @autotypeHotkeyOk.
   ///
   /// In zh, this message translates to:
-  /// **'热键 Ctrl+Alt+A 已注册'**
-  String get autotypeHotkeyOk;
+  /// **'快捷键 {shortcut} 已注册'**
+  String autotypeHotkeyOk(String shortcut);
+
+  /// No description provided for @autotypeHotkeyEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'更改快捷键（{shortcut}）'**
+  String autotypeHotkeyEdit(String shortcut);
+
+  /// No description provided for @autotypeHotkeyChange.
+  ///
+  /// In zh, this message translates to:
+  /// **'更改 AutoType 快捷键'**
+  String get autotypeHotkeyChange;
+
+  /// No description provided for @autotypeHotkeyRecord.
+  ///
+  /// In zh, this message translates to:
+  /// **'按住 Ctrl、Alt／Option 或 Windows／Command／Super 键，再按字母、数字或 F1–F12。还可以同时按住 Shift。'**
+  String get autotypeHotkeyRecord;
+
+  /// No description provided for @autotypeHotkeyInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂不支持这个组合键。'**
+  String get autotypeHotkeyInvalid;
+
+  /// No description provided for @autotypeHotkeyReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get autotypeHotkeyReset;
 
   /// No description provided for @autotypeHotkeyFail.
   ///
@@ -942,6 +972,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Wayland 会话不支持自动输入，请使用 X11 会话'**
   String get autotypeWaylandDisabled;
+
+  /// No description provided for @autotypeRequestPermission.
+  ///
+  /// In zh, this message translates to:
+  /// **'授权自动输入'**
+  String get autotypeRequestPermission;
+
+  /// No description provided for @autotypePermissionRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在系统设置的「隐私与安全性 → 辅助功能」中允许 KeeStone 发送按键。'**
+  String get autotypePermissionRequired;
+
+  /// No description provided for @autotypeTargetUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法确认原来的输入窗口，已停止自动输入。'**
+  String get autotypeTargetUnavailable;
+
+  /// No description provided for @autotypeInputFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统或目标窗口无法接收按键，已停止自动输入。'**
+  String get autotypeInputFailed;
 
   /// No description provided for @usernameSuggestTitle.
   ///

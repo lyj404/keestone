@@ -59,6 +59,9 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
   Future<void> _autofillSnapshotQueue = Future.value();
   int _session = 0;
 
+  /// Changes when an open database session ends, even during async locking.
+  int get session => _session;
+
   DatabaseNotifier(this._ref) : super(const AsyncValue.data(null)) {
     _service.onDirtyChanged = (isDirty) {
       Future.microtask(() {

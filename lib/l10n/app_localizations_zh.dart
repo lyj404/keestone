@@ -447,17 +447,49 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autotypeSettingsTitle => 'AutoType 自动输入';
 
   @override
-  String get autotypeSettingsSubtitle =>
-      '全局热键 Ctrl+Alt+A 呼出条目选择并自动键入（Linux 仅支持 X11 会话）';
+  String get autotypeSettingsSubtitle => '使用全局快捷键呼出条目选择并自动键入（Linux 仅支持 X11 会话）';
 
   @override
-  String get autotypeHotkeyOk => '热键 Ctrl+Alt+A 已注册';
+  String autotypeHotkeyOk(String shortcut) {
+    return '快捷键 $shortcut 已注册';
+  }
+
+  @override
+  String autotypeHotkeyEdit(String shortcut) {
+    return '更改快捷键（$shortcut）';
+  }
+
+  @override
+  String get autotypeHotkeyChange => '更改 AutoType 快捷键';
+
+  @override
+  String get autotypeHotkeyRecord =>
+      '按住 Ctrl、Alt／Option 或 Windows／Command／Super 键，再按字母、数字或 F1–F12。还可以同时按住 Shift。';
+
+  @override
+  String get autotypeHotkeyInvalid => '暂不支持这个组合键。';
+
+  @override
+  String get autotypeHotkeyReset => '恢复默认';
 
   @override
   String get autotypeHotkeyFail => '热键注册失败，可能被其它程序占用';
 
   @override
   String get autotypeWaylandDisabled => 'Wayland 会话不支持自动输入，请使用 X11 会话';
+
+  @override
+  String get autotypeRequestPermission => '授权自动输入';
+
+  @override
+  String get autotypePermissionRequired =>
+      '请在系统设置的「隐私与安全性 → 辅助功能」中允许 KeeStone 发送按键。';
+
+  @override
+  String get autotypeTargetUnavailable => '无法确认原来的输入窗口，已停止自动输入。';
+
+  @override
+  String get autotypeInputFailed => '系统或目标窗口无法接收按键，已停止自动输入。';
 
   @override
   String get usernameSuggestTitle => '用户名自动提示';

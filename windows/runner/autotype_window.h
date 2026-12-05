@@ -6,6 +6,7 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <cstdint>
 #include <memory>
 
 // Owns the global AutoType hotkey and native text typing. A hidden window is
@@ -13,9 +14,8 @@
 // SendInput and reported back to Dart over the "keestone/autotype" channel.
 class AutoTypeWindow {
  public:
-  // Installs the hotkey (Ctrl+Alt+A) and returns the hidden message window
-  // handle. Returns nullptr on failure.
-  static bool Initialize(flutter::BinaryMessenger* messenger);
+  static bool Initialize(flutter::BinaryMessenger* messenger, HWND picker);
+  static void Shutdown();
 
   AutoTypeWindow(const AutoTypeWindow&) = delete;
   AutoTypeWindow& operator=(const AutoTypeWindow&) = delete;
@@ -30,19 +30,21 @@ class AutoTypeWindow {
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-  void TypeText(const std::string& text);
-  void PressKey(const std::string& key);
-  void ClearCurrentField();
-
-  void SendKey(WORD vk, bool up);
-
-  flutter::MethodChannel<flutter::EncodableValue>* channel() {
-    return channel_.get();
-  }
+  bool TargetExists() const;
+  bool TargetReady() const;
+  bool TypeText(const std::string& text);
+  bool SetHotkey(const flutter::EncodableValue* arguments);
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   HWND hwnd_ = nullptr;
-  bool hotkey_registered_ = false;
+  HWND picker_ = nullptr;
+  int hotkey_id_ = 0;
+  UINT hotkey_key_ = 0;
+  UINT hotkey_modifiers_ = 0;
+  int64_t request_id_ = 0;
+  HWND target_ = nullptr;
+  DWORD target_process_ = 0;
+  bool claimed_ = false;
 };
 
 #endif  // RUNNER_AUTOTYPE_WINDOW_H_

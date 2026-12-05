@@ -53,7 +53,11 @@ class SecureStorageHelper {
     });
   }
 
-  Future<void> write({required String key, required String? value}) async {
+  Future<void> write({
+    required String key,
+    required String? value,
+    bool allowDeleteOnRetry = true,
+  }) async {
     await _serialize(() async {
       try {
         await _storage.write(key: key, value: value);
@@ -72,7 +76,7 @@ class SecureStorageHelper {
             await _storage.write(key: key, value: value);
             return;
           }
-          await _storage.delete(key: key);
+          if (allowDeleteOnRetry) await _storage.delete(key: key);
           await _storage.write(key: key, value: value);
         } catch (e2) {
           log.e(

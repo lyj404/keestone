@@ -82,7 +82,7 @@ static void my_application_activate(GApplication* application) {
   register_secure_storage_channel(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   register_autotype_channel(
-      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), window);
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 

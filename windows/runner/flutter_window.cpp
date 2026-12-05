@@ -79,13 +79,15 @@ bool FlutterWindow::OnCreate() {
   // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
-  // Register the AutoType global hotkey (Ctrl+Alt+A) and its method channel.
-  AutoTypeWindow::Initialize(flutter_controller_->engine()->messenger());
+  // AutoType registers the saved shortcut through this method channel.
+  AutoTypeWindow::Initialize(flutter_controller_->engine()->messenger(),
+                             GetHandle());
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  AutoTypeWindow::Shutdown();
   window_theme_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

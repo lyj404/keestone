@@ -454,10 +454,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autotypeSettingsSubtitle =>
-      'Global hotkey Ctrl+Alt+A to pick an entry and type it automatically (Linux: X11 sessions only)';
+      'Use a global shortcut to pick an entry and type it automatically (Linux: X11 sessions only)';
 
   @override
-  String get autotypeHotkeyOk => 'Hotkey Ctrl+Alt+A registered';
+  String autotypeHotkeyOk(String shortcut) {
+    return 'Shortcut $shortcut registered';
+  }
+
+  @override
+  String autotypeHotkeyEdit(String shortcut) {
+    return 'Change shortcut ($shortcut)';
+  }
+
+  @override
+  String get autotypeHotkeyChange => 'Change AutoType shortcut';
+
+  @override
+  String get autotypeHotkeyRecord =>
+      'Press a letter, number, or F1–F12 with Ctrl, Alt/Option, or the Windows/Command/Super key. You can also hold Shift.';
+
+  @override
+  String get autotypeHotkeyInvalid => 'This key combination is unsupported.';
+
+  @override
+  String get autotypeHotkeyReset => 'Restore default';
 
   @override
   String get autotypeHotkeyFail =>
@@ -466,6 +486,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get autotypeWaylandDisabled =>
       'AutoType is not supported on Wayland sessions — please use X11';
+
+  @override
+  String get autotypeRequestPermission => 'Allow AutoType input';
+
+  @override
+  String get autotypePermissionRequired =>
+      'Allow KeeStone to send keystrokes in System Settings under Privacy & Security → Accessibility.';
+
+  @override
+  String get autotypeTargetUnavailable =>
+      'AutoType stopped because it could not confirm the original input window.';
+
+  @override
+  String get autotypeInputFailed =>
+      'AutoType stopped because the system or target window could not accept keystrokes.';
 
   @override
   String get usernameSuggestTitle => 'Username suggestions';

@@ -10,8 +10,8 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
-    // AutoType global hotkey + CGEvent typing (Ctrl+Alt+A).
-    AutoTypeChannel.register(with: flutterViewController.engine.binaryMessenger)
+    // AutoType global shortcut and CGEvent typing.
+    AutoTypeChannel.register(with: flutterViewController.engine.binaryMessenger, picker: self)
 
     super.awakeFromNib()
   }

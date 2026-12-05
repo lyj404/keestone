@@ -495,7 +495,10 @@ class _EntryListTileState extends State<EntryListTile> {
                           size: 14,
                           color: colorScheme.primary,
                         ),
-                      if (!widget.mobileStyle && widget.onToggleFavorite != null)
+                      if (!widget.mobileStyle &&
+                          widget.onToggleFavorite != null) ...[
+                        if (widget.onTogglePin != null)
+                          const SizedBox(width: ClayLayout.space4),
                         _actionButton(
                           colorScheme: colorScheme,
                           icon: isFavoriteEntry(widget.entry)
@@ -506,8 +509,8 @@ class _EntryListTileState extends State<EntryListTile> {
                               ? const Color(0xFFF59E0B)
                               : null,
                           onTap: widget.onToggleFavorite,
-                        )
-                      else if (widget.mobileStyle &&
+                        ),
+                      ] else if (widget.mobileStyle &&
                           isFavoriteEntry(widget.entry))
                         Icon(
                           Icons.star_rounded,
@@ -545,7 +548,11 @@ class _EntryListTileState extends State<EntryListTile> {
                         ),
                         const SizedBox(width: ClayLayout.space8),
                       ],
-                      if (_password.isNotEmpty && !widget.mobileStyle)
+                      if (_password.isNotEmpty && !widget.mobileStyle) ...[
+                        if (!_isExpired &&
+                            (widget.onTogglePin != null ||
+                                widget.onToggleFavorite != null))
+                          const SizedBox(width: ClayLayout.space4),
                         _actionButton(
                           colorScheme: colorScheme,
                           icon: Icons.copy_rounded,
@@ -555,6 +562,7 @@ class _EntryListTileState extends State<EntryListTile> {
                             showToast(context, l10n.copiedPassword);
                           },
                         ),
+                      ],
                       const SizedBox(width: ClayLayout.space8),
                       _actionButton(
                         colorScheme: colorScheme,

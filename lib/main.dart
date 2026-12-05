@@ -129,6 +129,7 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
   bool _trayInitialized = false;
   bool _closing = false;
   bool _quitting = false;
+  VoidCallback? _cancelAutoTypePicker;
 
   @override
   void initState() {
@@ -142,26 +143,76 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
       windowManager.addListener(this);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
+        unawaited(_setupAutoType());
         await _initTray();
         if (!mounted) return;
         // Seed may have loaded after first frame; apply current seed.
         await _applySeedIcons(ref.read(themeSeedProvider));
-        _setupAutoType();
       });
     }
   }
 
-  /// Hooks the AutoType hotkey (Ctrl+Alt+A, Windows) to an entry picker that
-  /// renders on the root navigator. Kept disabled until the user turns it on
-  /// in settings.
-  void _setupAutoType() {
+  Future<void> _setupAutoType() async {
     if (!autotypePlatformSupported) return;
     final service = ref.read(autoTypeServiceProvider);
-    service.pickEntry = (candidates) async {
-      final navContext = rootNavigatorKey.currentContext;
-      if (navContext == null) return null;
-      return showAutoTypeEntryPicker(navContext, candidates);
+    service.pickEntry = (candidates, canContinue) async {
+      if (_closing || _quitting) return null;
+      final wasMinimized = await windowManager.isMinimized();
+      final wasVisible = await windowManager.isVisible();
+      final wasAlwaysOnTop = await windowManager.isAlwaysOnTop();
+      try {
+        await windowManager.setAlwaysOnTop(true);
+        await windowManager.show();
+        await AutoTypeNative.focusPicker();
+        final navContext = rootNavigatorKey.currentContext;
+        if (!mounted ||
+            navContext == null ||
+            !navContext.mounted ||
+            _closing ||
+            _quitting ||
+            !canContinue()) {
+          return null;
+        }
+        final databaseListener = ref.listenManual(databaseProvider, (_, _) {
+          if (!canContinue()) _cancelAutoTypePicker?.call();
+        });
+        try {
+          return await showAutoTypeEntryPicker(
+            navContext,
+            candidates,
+            hotkeyLabel: service.status.hotkey.label,
+            onCancelReady: (cancel) => _cancelAutoTypePicker = cancel,
+          );
+        } finally {
+          databaseListener.close();
+        }
+      } finally {
+        _cancelAutoTypePicker = null;
+        try {
+          await windowManager.setAlwaysOnTop(wasAlwaysOnTop);
+        } finally {
+          if (wasMinimized) {
+            await windowManager.minimize();
+          } else if (!wasVisible) {
+            await windowManager.hide();
+          }
+        }
+      }
     };
+    service.showError = (code) async {
+      final navContext = rootNavigatorKey.currentContext;
+      final l10n = navContext == null ? null : AppLocalizations.of(navContext);
+      if (l10n == null) return;
+      await NotificationService().showAutoTypeError(
+        title: l10n.autotypeSettingsTitle,
+        body: switch (code) {
+          'input_permission' => l10n.autotypePermissionRequired,
+          'target_unavailable' => l10n.autotypeTargetUnavailable,
+          _ => l10n.autotypeInputFailed,
+        },
+      );
+    };
+    await service.initialize();
   }
 
   Future<void> _initTray() async {
@@ -300,6 +351,11 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
 
   @override
   void onWindowClose() async {
+    final cancelPicker = _cancelAutoTypePicker;
+    if (cancelPicker != null) {
+      cancelPicker();
+      return;
+    }
     // The close event can fire again while the (async) handling below is in
     // progress; without a guard the dialog and exit sequence would run twice.
     if (_closing) return;

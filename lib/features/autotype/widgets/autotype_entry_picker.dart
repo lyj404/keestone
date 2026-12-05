@@ -4,24 +4,33 @@ import 'package:kpasslib/kpasslib.dart';
 import '../../../core/widgets/button_label.dart';
 import '../../../l10n/app_localizations.dart';
 
-/// Shows a compact entry picker for AutoType. Designed to be shown without
-/// stealing focus from the target window so the typed sequence lands where
-/// the user was working. Return the chosen entry, or null to cancel.
+/// Shows the picker and waits for its route to leave the foreground.
 Future<KdbxEntry?> showAutoTypeEntryPicker(
   BuildContext context,
-  List<KdbxEntry> candidates,
-) {
-  return showDialog<KdbxEntry>(
+  List<KdbxEntry> candidates, {
+  required String hotkeyLabel,
+  required void Function(VoidCallback cancel) onCancelReady,
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<KdbxEntry>(
     context: context,
     barrierDismissible: true,
-    builder: (dialogContext) => _AutoTypeEntryPicker(candidates: candidates),
+    builder: (_) => _AutoTypeEntryPicker(candidates: candidates, hotkeyLabel: hotkeyLabel),
   );
+  final picked = navigator.push(route);
+  onCancelReady(() {
+    if (route.isCurrent) navigator.pop();
+  });
+  final entry = await picked;
+  await route.completed;
+  return entry;
 }
 
 class _AutoTypeEntryPicker extends StatefulWidget {
   final List<KdbxEntry> candidates;
+  final String hotkeyLabel;
 
-  const _AutoTypeEntryPicker({required this.candidates});
+  const _AutoTypeEntryPicker({required this.candidates, required this.hotkeyLabel});
 
   @override
   State<_AutoTypeEntryPicker> createState() => _AutoTypeEntryPickerState();
@@ -70,7 +79,7 @@ class _AutoTypeEntryPickerState extends State<_AutoTypeEntryPicker> {
         children: [
           Expanded(child: Text(l10n.autotypePickTitle)),
           Text(
-            'Ctrl+Alt+A',
+            widget.hotkeyLabel,
             style: TextStyle(
               fontSize: 12,
               color: colorScheme.onSurfaceVariant,

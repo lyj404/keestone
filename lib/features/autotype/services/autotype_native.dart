@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 
 import '../data/autotype_sequence.dart';
+import '../data/autotype_hotkey.dart';
 
 /// Whether the current platform supports the native side of AutoType.
 /// Windows registers the global hotkey and types via SendInput; macOS uses
@@ -33,17 +35,18 @@ bool get autotypeSessionUnsupported {
 class AutoTypeNative {
   static const _channel = MethodChannel('keestone/autotype');
 
-  /// Fires when the global hotkey (Ctrl+Alt+A) is pressed.
-  static final _hotkeyStream = StreamController<void>.broadcast();
+  /// Fires when the configured global hotkey is pressed.
+  static final _hotkeyStream = StreamController<int>.broadcast();
 
   static bool _listening = false;
 
-  static Stream<void> get hotkeyPressed {
+  static Stream<int> get hotkeyPressed {
     if (!_listening) {
       _listening = true;
       _channel.setMethodCallHandler((call) async {
-        if (call.method == 'hotkeyPressed') {
-          _hotkeyStream.add(null);
+        final id = call.arguments;
+        if (call.method == 'hotkeyPressed' && id is int) {
+          _hotkeyStream.add(id);
         }
         return null;
       });
@@ -55,10 +58,14 @@ class AutoTypeNative {
   /// Returns false on Wayland sessions (X11-only on Linux), when the hotkey
   /// is taken by another app, or when the native handler is missing (e.g.
   /// platform without the channel).
-  static Future<bool> isHotkeyRegistered() async {
+  static Future<bool> setHotkey(AutoTypeHotkey? hotkey) async {
     if (!autotypePlatformSupported) return false;
     try {
-      return await _channel.invokeMethod<bool>('isHotkeyRegistered') ?? false;
+      return await _channel.invokeMethod<bool>(
+            'setHotkey',
+            hotkey?.nativeArguments,
+          ) ??
+          false;
     } on PlatformException {
       return false;
     } on MissingPluginException {
@@ -66,26 +73,38 @@ class AutoTypeNative {
     }
   }
 
-  static Future<void> typeText(String text) =>
-      _channel.invokeMethod('typeText', text);
+  /// Claims the window snapshot taken by the native hotkey callback.
+  static Future<bool> claimTarget(int id) => _flag('claimTarget', id);
 
-  static Future<void> pressKey(String key) =>
-      _channel.invokeMethod('pressKey', key);
+  static Future<void> focusPicker() => _channel.invokeMethod('focusPicker');
 
-  static Future<void> clearField() => _channel.invokeMethod('clearField');
+  static Future<void> restoreTarget() => _channel.invokeMethod('restoreTarget');
+
+  static Future<bool> targetReady() => _flag('targetReady');
+
+  static Future<void> endSession() => _channel.invokeMethod('endSession');
+
+  static Future<bool> requestInputPermission() =>
+      _flag('requestInputPermission');
+
+  static Future<bool> _flag(String method, [int? id]) async =>
+      await _channel.invokeMethod<bool>(method, id) ?? false;
 
   /// Executes a full parsed action list against the native typer.
-  static Future<void> performActions(List<AutoTypeAction> actions) =>
-      runAutoTypeActions(actions, (action) async {
-        switch (action) {
-          case TypeText(:final text):
-            await typeText(text);
-          case PressKey(:final key):
-            await pressKey(key);
-          case Pause():
-            break; // handled inside runAutoTypeActions
-          case ClearCurrentField():
-            await clearField();
-        }
-      });
+  static Future<void> performActions(
+    List<AutoTypeAction> actions, {
+    required bool Function() canContinue,
+  }) => runAutoTypeActions(actions, (action) async {
+    if (!canContinue()) throw PlatformException(code: 'session_ended');
+    switch (action) {
+      case TypeText(:final text):
+        await _channel.invokeMethod<void>('typeText', text);
+      case PressKey(:final key):
+        await _channel.invokeMethod<void>('pressKey', key);
+      case Pause():
+        break; // handled inside runAutoTypeActions
+      case ClearCurrentField():
+        await _channel.invokeMethod<void>('clearField');
+    }
+  });
 }

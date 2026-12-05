@@ -28,6 +28,7 @@ import '../../autofill/services/autofill_control.dart';
 import '../../database/providers/database_provider.dart';
 import '../../autotype/providers/autotype_provider.dart';
 import '../../autotype/services/autotype_native.dart';
+import '../../autotype/widgets/autotype_hotkey_dialog.dart';
 import '../providers/username_suggest_provider.dart';
 import '../../sync/data/git_config.dart';
 import '../../sync/data/s3_config.dart';
@@ -550,24 +551,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               Switch.adaptive(
                 value: status.enabled,
-                onChanged: autotypeSessionUnsupported
+                onChanged: autotypeSessionUnsupported || status.updating
                     ? null
                     : (v) async {
                   final service = ref.read(autoTypeServiceProvider);
-                  await service.setEnabled(v);
-                  final registered =
-                      v && autotypePlatformSupported
-                          ? await AutoTypeNative.isHotkeyRegistered()
-                          : false;
-                  ref.read(autoTypeStatusProvider.notifier).state =
-                      service.status.copyWith(
-                    hotkeyRegistered: registered,
-                  );
+                  try {
+                    await service.setEnabled(v);
+                  } catch (_) {
+                    if (mounted) {
+                      showToast(context, l10n.saveFailed, isError: true);
+                    }
+                    return;
+                  }
                   if (v && mounted) {
+                    final registered = service.status.hotkeyRegistered;
                     showToast(
                       context,
                       registered
-                          ? l10n.autotypeHotkeyOk
+                          ? l10n.autotypeHotkeyOk(service.status.hotkey.label)
                           : l10n.autotypeHotkeyFail,
                       isError: !registered,
                     );
@@ -576,6 +577,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ],
           ),
+          if (!autotypeSessionUnsupported)
+            TextButton(
+              onPressed: status.updating ? null : () async {
+                final shortcut = await showAutoTypeHotkeyDialog(context, status.hotkey);
+                if (!mounted || shortcut == null) return;
+                try {
+                  final saved = await ref.read(autoTypeServiceProvider).setHotkey(shortcut);
+                  if (!saved && mounted) {
+                    showToast(context, l10n.autotypeHotkeyFail, isError: true);
+                  }
+                } catch (_) {
+                  if (mounted) showToast(context, l10n.saveFailed, isError: true);
+                }
+              },
+              child: ButtonLabel(l10n.autotypeHotkeyEdit(status.hotkey.label)),
+            ),
+          if (Platform.isMacOS && status.enabled)
+            TextButton(
+              onPressed: () async {
+                bool granted;
+                try {
+                  granted = await AutoTypeNative.requestInputPermission();
+                } catch (_) {
+                  granted = false;
+                }
+                if (!granted && mounted) {
+                  showToast(context, l10n.autotypePermissionRequired, isError: true);
+                }
+              },
+              child: ButtonLabel(l10n.autotypeRequestPermission),
+            ),
           if (status.enabled && status.hotkeyRegistered) ...[
             const SizedBox(height: 4),
             Row(
@@ -587,7 +619,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  l10n.autotypeHotkeyOk,
+                  l10n.autotypeHotkeyOk(status.hotkey.label),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],

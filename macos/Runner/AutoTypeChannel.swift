@@ -4,141 +4,252 @@ import FlutterMacOS
 
 // Registers the "keestone/autotype" method channel on macOS.
 //
-// Global hotkey: Carbon RegisterEventHotKey (Ctrl+Cmd+A — plain Ctrl+Alt+A
-// conflicts with common macOS shortcuts and Option+A types å on many
-// layouts; Cmd+Alt+A is the closest safe equivalent).
-// Typing: CGEvent post keyboard events. Requires the Accessibility
-// permission (AXIsProcessTrusted); without it posting fails silently, so
-// isHotkeyRegistered also reports the trust state.
+// Carbon registers the chosen hotkey and Core Graphics posts keyboard events.
 enum AutoTypeChannel {
-  static let channelName = "keestone/autotype"
-  static var hotkeyRef: EventHotKeyRef?
-  static var channel: FlutterMethodChannel?
-  static var eventTapInstalled = false
+  private struct Target {
+    let application: NSRunningApplication
+    let window: CGWindowID
+  }
+  private static var hotkeyRef: EventHotKeyRef?
+  private static var hotkeyID: UInt32 = 0
+  private static var hotkeyKey: UInt32 = 0
+  private static var hotkeyModifiers: UInt32 = 0
+  private static var hotkeyHandlerInstalled = false
+  private static var channel: FlutterMethodChannel?
+  private static weak var picker: NSWindow?
+  private static var requestID: Int64 = 0
+  private static var pending: Target?
+  private static var target: Target?
 
-  static func register(with messenger: FlutterBinaryMessenger) {
-    channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
+  static func register(with messenger: FlutterBinaryMessenger, picker: NSWindow) {
+    self.picker = picker
+    channel = FlutterMethodChannel(name: "keestone/autotype", binaryMessenger: messenger)
     channel?.setMethodCallHandler { call, result in
       switch call.method {
-      case "isHotkeyRegistered":
-        result(hotkeyRef != nil)
+      case "setHotkey":
+        result(setHotkey(call.arguments))
+      case "requestInputPermission":
+        result(CGPreflightPostEventAccess() || CGRequestPostEventAccess())
+      case "claimTarget":
+        guard let id = call.arguments as? NSNumber, id.int64Value == requestID,
+              target == nil, let pending, !pending.application.isTerminated else {
+          result(false)
+          return
+        }
+        guard CGPreflightPostEventAccess() else {
+          result(FlutterError(code: "input_permission", message: nil, details: nil))
+          return
+        }
+        target = pending
+        self.pending = nil
+        result(true)
+      case "focusPicker":
+        if target != nil {
+          if #available(macOS 14.0, *) {
+            NSApp.activate()
+          } else {
+            NSApp.activate(ignoringOtherApps: true)
+          }
+          self.picker?.makeKeyAndOrderFront(nil)
+        }
+        result(nil)
+      case "restoreTarget":
+        if let application = target?.application, !application.isTerminated, !application.isActive {
+          if #available(macOS 14.0, *) {
+            NSApp.yieldActivation(to: application)
+            _ = application.activate(from: .current, options: [])
+          } else {
+            _ = application.activate(options: [.activateIgnoringOtherApps])
+          }
+        }
+        result(nil)
+      case "targetReady":
+        result(targetReady())
+      case "endSession":
+        target = nil
+        pending = nil
+        result(nil)
       case "typeText":
         guard let text = call.arguments as? String else {
           result(FlutterError(code: "bad_args", message: "Expected string", details: nil))
           return
         }
-        typeText(text, result: result)
+        perform(result) { typeText(text, target: $0) }
       case "pressKey":
         guard let key = call.arguments as? String else {
           result(FlutterError(code: "bad_args", message: "Expected string", details: nil))
           return
         }
-        pressNamedKey(key)
-        result(true)
+        perform(result) { pressNamedKey(key, target: $0) }
       case "clearField":
-        clearField()
-        result(true)
+        perform(result) { clearField(target: $0) }
       default:
         result(FlutterMethodNotImplemented)
       }
     }
 
-    installEventTapIfNeeded()
-    registerHotkey()
+    installHotkeyHandler()
   }
 
   // MARK: - Hotkey (Carbon)
 
-  // Ctrl + Option(Ctrl+Alt+A kept per spec; Option is Alt on macOS)
-  private static let hotkeyModifiers: UInt32 = UInt32(controlKey | optionKey)
-  private static let hotkeyKeyCode: UInt32 = UInt32(kVK_ANSI_A)
+  private static let letterAndDigitKeys = [
+    kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F,
+    kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L,
+    kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R,
+    kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X,
+    kVK_ANSI_Y, kVK_ANSI_Z, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+    kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9, kVK_ANSI_0,
+  ]
+  private static let functionKeys = [
+    kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6,
+    kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12,
+  ]
 
-  private static func registerHotkey() {
-    var hotkeyID = EventHotKeyID(signature: OSType(0x4B53544E) /* KSTN */, id: 1)
+  private static func setHotkey(_ arguments: Any?) -> Bool {
+    if arguments == nil || arguments is NSNull {
+      if let hotkeyRef, UnregisterEventHotKey(hotkeyRef) != noErr { return false }
+      hotkeyRef = nil
+      hotkeyID = 0
+      return true
+    }
+    guard hotkeyHandlerInstalled, let values = arguments as? [Any], values.count == 2,
+          let name = values[0] as? String, let mask = values[1] as? Int,
+          (0...15).contains(mask), mask & 11 != 0 else { return false }
+    let key: UInt32
+    if name.count == 1, let character = name.first,
+       let index = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890").firstIndex(of: character) {
+      key = UInt32(letterAndDigitKeys[index])
+    } else if name.hasPrefix("F"), let index = Int(name.dropFirst()), (1...12).contains(index) {
+      key = UInt32(functionKeys[index - 1])
+    } else {
+      return false
+    }
+    let modifiers = UInt32((mask & 1 != 0 ? controlKey : 0) |
+                           (mask & 2 != 0 ? optionKey : 0) |
+                           (mask & 4 != 0 ? shiftKey : 0) |
+                           (mask & 8 != 0 ? cmdKey : 0))
+    if hotkeyRef != nil, hotkeyKey == key, hotkeyModifiers == modifiers { return true }
+    let id: UInt32 = hotkeyID == 1 ? 2 : 1
+    var replacement: EventHotKeyRef?
     let status = RegisterEventHotKey(
-      hotkeyKeyCode, hotkeyModifiers,
-      hotkeyID,
+      key, modifiers, EventHotKeyID(signature: OSType(0x4B53544E), id: id),
       GetApplicationEventTarget(),
       0,
-      &hotkeyRef)
-    guard status == noErr else { return }
+      &replacement)
+    guard status == noErr, let replacement else { return false }
+    if let hotkeyRef, UnregisterEventHotKey(hotkeyRef) != noErr {
+      UnregisterEventHotKey(replacement)
+      return false
+    }
+    hotkeyRef = replacement
+    hotkeyID = id
+    hotkeyKey = key
+    hotkeyModifiers = modifiers
+    return true
+  }
 
+  private static func installHotkeyHandler() {
     var eventType = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard),
       eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(
+    hotkeyHandlerInstalled = InstallEventHandler(
       GetApplicationEventTarget(),
-      { _, _, _ -> OSStatus in
-        AutoTypeChannel.channel?.invokeMethod("hotkeyPressed", arguments: true)
+      { _, event, _ -> OSStatus in
+        var id = EventHotKeyID()
+        guard GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                EventParamType(typeEventHotKeyID), nil,
+                                ByteCount(MemoryLayout<EventHotKeyID>.size), nil, &id) == noErr,
+              id.signature == OSType(0x4B53544E), AutoTypeChannel.hotkeyID != 0,
+              id.id == AutoTypeChannel.hotkeyID else {
+          return OSStatus(eventNotHandledErr)
+        }
+        AutoTypeChannel.captureTarget()
         return noErr
       },
-      1, &eventType, nil, nil)
-    hotkeyID.id += 1 // keep var from being optimised away; IDs start at 1
+      1, &eventType, nil, nil) == noErr
   }
 
-  // MARK: - Event tap (needed so CGEvents we post go to the focused app)
-
-  private static func installEventTapIfNeeded() {
-    guard !eventTapInstalled else { return }
-    // We post events with CGEventPost; no tap is strictly needed for
-    // injection, but check trust here so settings can surface it.
-    eventTapInstalled = true
+  private static func captureTarget() {
+    guard target == nil else { return }
+    pending = nil
+    if let app = NSWorkspace.shared.frontmostApplication,
+       app.processIdentifier != NSRunningApplication.current.processIdentifier,
+       let window = frontWindow(of: app.processIdentifier) {
+      pending = Target(application: app, window: window)
+    }
+    requestID += 1
+    channel?.invokeMethod("hotkeyPressed", arguments: requestID)
   }
 
-  static var isTrusted: Bool {
-    AXIsProcessTrusted()
+  private static func frontWindow(of pid: pid_t) -> CGWindowID? {
+    // Window IDs, owners and layers are sufficient. Titles require additional
+    // access on some macOS versions and are never used for AutoType.
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                             kCGNullWindowID) as? [[String: Any]]
+    return windows?.first {
+      ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid &&
+      ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+    }.flatMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+  }
+
+  private static func targetReady() -> Bool {
+    guard let target, !target.application.isTerminated else { return false }
+    let pid = target.application.processIdentifier
+    let flags = CGEventSource.flagsState(.hidSystemState)
+    let modifiers: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
+    return flags.intersection(modifiers).isEmpty &&
+      (hotkeyID == 0 || !CGEventSource.keyState(.hidSystemState, key: CGKeyCode(hotkeyKey))) &&
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid &&
+      frontWindow(of: pid) == target.window
+  }
+
+  private static func perform(_ result: FlutterResult, action: (Target) -> Bool) {
+    guard CGPreflightPostEventAccess() else {
+      result(FlutterError(code: "input_permission", message: nil, details: nil))
+      return
+    }
+    guard let target, targetReady() else {
+      result(FlutterError(code: "target_unavailable", message: nil, details: nil))
+      return
+    }
+    if action(target) {
+      result(nil)
+    } else {
+      result(FlutterError(code: targetReady() ? "input_failed" : "target_unavailable",
+                          message: nil, details: nil))
+    }
   }
 
   // MARK: - Typing
 
-  private static func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = [], down: Bool) {
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: down) else { return }
-    event.flags = flags
-    event.post(tap: .cghidEventTap)
-    usleep(2000)
-  }
-
-  private static func pressKeyCode(_ keyCode: CGKeyCode, flags: CGEventFlags = []) {
-    postKey(keyCode, flags: flags, down: true)
-    postKey(keyCode, flags: flags, down: false)
-  }
-
-  private static func unicodeEvents(for text: String) {
-    // UTF-16 code units; CGEventKeyboardSetUnicodeString handles up to 20
-    // units per event, so chunk the string.
-    let units = Array(text.utf16)
-    var index = 0
-    let chunkSize = 20
-    while index < units.count {
-      let end = min(index + chunkSize, units.count)
-      let chunk = Array(units[index..<end])
-      var buffer = chunk
-      guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) else { break }
-      down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &buffer)
-      down.post(tap: .cghidEventTap)
-      if let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
-        up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &buffer)
-        up.post(tap: .cghidEventTap)
+  private static func pressKeyCode(_ keyCode: CGKeyCode, flags: CGEventFlags = [],
+                                   text: [UInt16] = [], target: Target) -> Bool {
+    guard let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false)
+    else { return false }
+    let pid = target.application.processIdentifier
+    for event in [down, up] {
+      event.flags = flags
+      if !text.isEmpty {
+        text.withUnsafeBufferPointer {
+          event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
+        }
       }
-      usleep(4000)
-      index = end
+      event.postToPid(pid)
     }
+    return true
   }
 
-  private static func typeText(_ text: String, result: @escaping FlutterResult) {
-    guard isTrusted else {
-      result(FlutterError(code: "not_trusted",
-                          message: "Accessibility permission required for AutoType",
-                          details: nil))
-      return
+  private static func typeText(_ text: String, target: Target) -> Bool {
+    for scalar in text.unicodeScalars {
+      guard targetReady(),
+            pressKeyCode(0, text: Array(String(scalar).utf16), target: target) else { return false }
     }
-    DispatchQueue.global(qos: .userInitiated).async {
-      unicodeEvents(for: text)
-      DispatchQueue.main.async { result(true) }
-    }
+    return true
   }
 
-  private static func pressNamedKey(_ key: String) {
+  private static func pressNamedKey(_ key: String, target: Target) -> Bool {
     let map: [String: (CGKeyCode, CGEventFlags)] = [
       "tab": (48, []),
       "enter": (36, []),
@@ -155,15 +266,18 @@ enum AutoTypeChannel {
       "escape": (53, []),
       "pgup": (116, []),
       "pgdn": (121, []),
+      "add": (CGKeyCode(kVK_ANSI_KeypadPlus), []),
+      "subtract": (CGKeyCode(kVK_ANSI_KeypadMinus), []),
+      "multiply": (CGKeyCode(kVK_ANSI_KeypadMultiply), []),
+      "divide": (CGKeyCode(kVK_ANSI_KeypadDivide), []),
+      "capslock": (CGKeyCode(kVK_CapsLock), []),
     ]
-    if let (code, flags) = map[key] {
-      pressKeyCode(code, flags: flags)
-    }
+    guard let (code, flags) = map[key] else { return false }
+    return pressKeyCode(code, flags: flags, target: target)
   }
 
-  private static func clearField() {
-    pressKeyCode(0, flags: [.maskCommand]) // Cmd+A select all
-    usleep(20000)
-    pressKeyCode(117) // forward delete
+  private static func clearField(target: Target) -> Bool {
+    pressKeyCode(0, flags: [.maskCommand], target: target) &&
+      targetReady() && pressKeyCode(117, target: target)
   }
 }

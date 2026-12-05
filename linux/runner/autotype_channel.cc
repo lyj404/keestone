@@ -1,26 +1,38 @@
 #include "autotype_channel.h"
 
 #include <X11/Xlib.h>
-#include <X11/XF86keysym.h>
+#include <X11/XKBlib.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 #include <gdk/gdk.h>
 #include <gdk/gdkx.h>
 
+#include <cstdint>
+#include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 
 const char kChannelName[] = "keestone/autotype";
-const int kHotkeyKeycodeMask = (ControlMask | Mod1Mask);
-const KeySym kHotkeyKeysym = XK_a;
 
 struct AutotypeState {
   FlMethodChannel* channel = nullptr;
+  GtkWindow* picker = nullptr;
   Display* display = nullptr;
+  GdkDisplay* gdk_display = nullptr;
   Window root = 0;
-  bool x11 = false;
-  bool hotkey_grabbed = false;
+  Atom active_window = None;
+  Window target = None;
+  Time hotkey_time = CurrentTime;
+  int64_t request_id = 0;
+  bool claimed = false;
+  KeyCode hotkey_key = 0;
+  unsigned int hotkey_modifiers = 0;
+  unsigned int num_lock = 0;
+  bool hotkey_down = false;
+  guint event_source = 0;
 };
 
 AutotypeState g_state;
@@ -33,96 +45,239 @@ int grab_error_handler(Display*, XErrorEvent*) {
   return 0;
 }
 
-gboolean dispatch_hotkey(gpointer) {
-  if (g_state.channel != nullptr) {
-    fl_method_channel_invoke_method(g_state.channel, "hotkeyPressed", nullptr,
-                                    nullptr, nullptr, nullptr);
+Window active_window() {
+  Atom type = None;
+  int format = 0;
+  unsigned long count = 0, remaining = 0;
+  unsigned char* bytes = nullptr;
+  Window window = None;
+  if (XGetWindowProperty(g_state.display, g_state.root, g_state.active_window,
+                         0, 1, False, XA_WINDOW, &type, &format, &count,
+                         &remaining, &bytes) == Success &&
+      type == XA_WINDOW && format == 32 && count == 1 && bytes) {
+    window = *reinterpret_cast<const Window*>(bytes);
   }
-  return G_SOURCE_CONTINUE;
+  if (bytes) XFree(bytes);
+  return window;
 }
 
-void bind_hotkey_to_glib() {
-  // Xlib on its own requires polling; use the GDK display connection which
-  // already integrates with the GLib main loop, so X GrabKey events reach us
-  // through the normal GDK event dispatch.
+void dispatch_hotkey(Time time) {
+  if (g_state.claimed) return;
+  g_state.target = active_window();
+  GdkWindow* picker_window = gtk_widget_get_window(GTK_WIDGET(g_state.picker));
+  if (picker_window && g_state.target == GDK_WINDOW_XID(picker_window)) {
+    g_state.target = None;
+  }
+  g_state.hotkey_time = time;
+  g_autoptr(FlValue) id = fl_value_new_int(++g_state.request_id);
+  fl_method_channel_invoke_method(g_state.channel, "hotkeyPressed", id,
+                                  nullptr, nullptr, nullptr);
+}
+
+void ungrab_hotkey(KeyCode key, unsigned int modifiers) {
+  const unsigned int masks[] = {0, LockMask, g_state.num_lock, LockMask | g_state.num_lock};
+  for (unsigned int mask : masks) {
+    XUngrabKey(g_state.display, key, modifiers | mask, g_state.root);
+  }
+}
+
+bool set_hotkey(FlValue* arguments) {
   Display* display = g_state.display;
-  Window root = g_state.root;
+  if (!arguments || fl_value_get_type(arguments) == FL_VALUE_TYPE_NULL) {
+    if (g_state.hotkey_key) ungrab_hotkey(g_state.hotkey_key, g_state.hotkey_modifiers);
+    XFlush(display);
+    g_state.hotkey_key = 0;
+    g_state.hotkey_down = false;
+    return true;
+  }
+  if (fl_value_get_type(arguments) != FL_VALUE_TYPE_LIST ||
+      fl_value_get_length(arguments) != 2) return false;
+  FlValue* name = fl_value_get_list_value(arguments, 0);
+  FlValue* modifier_value = fl_value_get_list_value(arguments, 1);
+  if (fl_value_get_type(name) != FL_VALUE_TYPE_STRING ||
+      fl_value_get_type(modifier_value) != FL_VALUE_TYPE_INT) return false;
+
+  const auto flags = fl_value_get_int(modifier_value);
+  if (flags < 0 || flags > 15 || !(flags & 11)) return false;
+  const char* key_name = fl_value_get_string(name);
+  KeySym symbol = XStringToKeysym(key_name);
+  if (!((symbol >= XK_A && symbol <= XK_Z) || (symbol >= XK_0 && symbol <= XK_9) ||
+        (symbol >= XK_F1 && symbol <= XK_F12))) return false;
+  const KeyCode key = XKeysymToKeycode(display, symbol);
+  if (!key) return false;
+
+  const unsigned int alt = XkbKeysymToModifiers(display, XK_Alt_L);
+  const unsigned int super = XkbKeysymToModifiers(display, XK_Super_L);
+  if ((flags & 2 && !alt) || (flags & 8 && !super)) return false;
+  const unsigned int modifiers = ((flags & 1) ? ControlMask : 0) |
+      ((flags & 2) ? alt : 0) | ((flags & 4) ? ShiftMask : 0) |
+      ((flags & 8) ? super : 0);
+  if (modifiers & (LockMask | g_state.num_lock)) return false;
+  if (key == g_state.hotkey_key && modifiers == g_state.hotkey_modifiers) return true;
 
   XErrorHandler previous = XSetErrorHandler(grab_error_handler);
   g_grab_failed = false;
-  XGrabKey(display, XKeysymToKeycode(display, kHotkeyKeysym), kHotkeyKeycodeMask,
-           root, True, GrabModeAsync, GrabModeAsync);
-  // Also grab for NumLock/CapsLock variants, the common blocker of global
-  // hotkeys on X11.
-  XGrabKey(display, XKeysymToKeycode(display, kHotkeyKeysym),
-           kHotkeyKeycodeMask | LockMask, root, True, GrabModeAsync,
-           GrabModeAsync);
+  const unsigned int masks[] = {0, LockMask, g_state.num_lock, LockMask | g_state.num_lock};
+  for (unsigned int mask : masks) {
+    XGrabKey(display, key, modifiers | mask, g_state.root, False,
+             GrabModeAsync, GrabModeAsync);
+  }
   XSync(display, False);
+  if (g_grab_failed) {
+    ungrab_hotkey(key, modifiers);
+    XSync(display, False);
+  }
   XSetErrorHandler(previous);
-  g_state.hotkey_grabbed = !g_grab_failed;
+  if (g_grab_failed) return false;
+  if (g_state.hotkey_key) ungrab_hotkey(g_state.hotkey_key, g_state.hotkey_modifiers);
+  XFlush(display);
+  g_state.hotkey_key = key;
+  g_state.hotkey_modifiers = modifiers;
+  g_state.hotkey_down = false;
+  return true;
 }
 
-// Watches the root window for the grabbed key. Because GDK does not expose
-// root-window key events to us directly, run a small poll thread that checks
-// the X event queue for KeyPress matching our hotkey.
+// Only drain the dedicated connection so GTK keeps all of its own events.
 gboolean poll_x_events(gpointer) {
   Display* display = g_state.display;
   if (display == nullptr) return G_SOURCE_CONTINUE;
   while (XPending(display) > 0) {
     XEvent event;
     XNextEvent(display, &event);
-    if (event.type == KeyPress &&
-        (event.xkey.state & (ControlMask | Mod1Mask)) ==
-            (ControlMask | Mod1Mask) &&
-        XLookupKeysym(&event.xkey, 0) == kHotkeyKeysym) {
-      dispatch_hotkey(nullptr);
+    if (event.type == KeyRelease && event.xkey.keycode == g_state.hotkey_key) {
+      g_state.hotkey_down = false;
+    } else if (event.type == KeyPress && !g_state.hotkey_down &&
+        event.xkey.keycode == g_state.hotkey_key &&
+        (event.xkey.state & (0xff & ~(LockMask | g_state.num_lock))) ==
+            g_state.hotkey_modifiers) {
+      g_state.hotkey_down = true;
+      dispatch_hotkey(event.xkey.time);
     }
   }
   return G_SOURCE_CONTINUE;
 }
 
-void send_key(Display* display, KeyCode keycode, bool up) {
-  XTestFakeKeyEvent(display, keycode, up ? True : False, CurrentTime);
+void restore_target() {
+  if (!g_state.claimed || active_window() == g_state.target) return;
+  XEvent event = {};
+  event.xclient.type = ClientMessage;
+  event.xclient.window = g_state.target;
+  event.xclient.message_type = g_state.active_window;
+  event.xclient.format = 32;
+  event.xclient.data.l[0] = 1;  // Application request.
+  const guint32 user_time = gdk_x11_display_get_user_time(g_state.gdk_display);
+  // X server timestamps wrap at 32 bits. Use the picker click or key event
+  // when it is newer than the global hotkey.
+  const auto since_hotkey = static_cast<int32_t>(user_time - g_state.hotkey_time);
+  event.xclient.data.l[1] = user_time != 0 && since_hotkey > 0
+      ? user_time : g_state.hotkey_time;
+  event.xclient.data.l[2] = active_window();
+  XSendEvent(g_state.display, g_state.root, False,
+             SubstructureRedirectMask | SubstructureNotifyMask, &event);
+  XFlush(g_state.display);
 }
 
-void press_keycode(Display* display, KeyCode keycode) {
-  send_key(display, keycode, false);
-  send_key(display, keycode, true);
-  XSync(display, False);
-}
-
-void type_text(Display* display, const std::string& utf8) {
-  // Decode UTF-8 into code points, map each to a keysym, then feed through
-  // XTEST. Latin-1 characters use direct keysyms; everything else uses the
-  // Unicode keysym range (0x1000000 + codepoint), which works with XIM/IBus
-  // and most modern toolkits.
-  size_t i = 0;
-  while (i < utf8.size()) {
-    unsigned int cp = static_cast<unsigned char>(utf8[i]);
-    size_t extra;
-    if (cp < 0x80) extra = 0;
-    else if ((cp >> 5) == 0x6) { cp &= 0x1F; extra = 1; }
-    else if ((cp >> 4) == 0xE) { cp &= 0x0F; extra = 2; }
-    else if ((cp >> 3) == 0x1E) { cp &= 0x07; extra = 3; }
-    else { i++; continue; }
-    if (i + extra >= utf8.size()) { i++; continue; }
-    bool valid = true;
-    for (size_t k = 1; k <= extra; k++) {
-      unsigned char c = static_cast<unsigned char>(utf8[i + k]);
-      if ((c & 0xC0) != 0x80) { valid = false; break; }
-      cp = (cp << 6) | (c & 0x3F);
-    }
-    if (!valid) { i++; continue; }
-    i += extra + 1;
-
-    KeySym keysym = cp <= 0xFF ? cp : 0x01000000 + cp;
-    KeyCode keycode = XKeysymToKeycode(display, keysym);
-    if (keycode == 0) continue;  // Not on the current keymap; skip.
-    press_keycode(display, keycode);
+bool target_ready() {
+  if (!g_state.claimed || active_window() != g_state.target) return false;
+  XkbStateRec keyboard;
+  if (XkbGetState(g_state.display, XkbUseCoreKbd, &keyboard) != Success ||
+      keyboard.base_mods != 0 || keyboard.latched_mods != 0 ||
+      g_state.hotkey_down) {
+    return false;
   }
+
+  // Check the actual keyboard focus as well as the window manager's property.
+  // Tab can move focus to any descendant of the original client window.
+  Display* xdisplay = GDK_DISPLAY_XDISPLAY(g_state.gdk_display);
+  Window focus;
+  int revert;
+  XGetInputFocus(xdisplay, &focus, &revert);
+  while (focus != None && focus != PointerRoot && focus != g_state.root) {
+    if (focus == g_state.target) return true;
+    Window root, parent, *children = nullptr;
+    unsigned int count = 0;
+    gdk_x11_display_error_trap_push(g_state.gdk_display);
+    Status queried = XQueryTree(xdisplay, focus, &root, &parent, &children, &count);
+    int error = gdk_x11_display_error_trap_pop(g_state.gdk_display);
+    if (children) XFree(children);
+    if (!queried || error != 0) break;
+    focus = parent;
+  }
+  return false;
 }
 
-void press_named_key(Display* display, const std::string& key) {
+bool send_key(Display* display, KeyCode keycode, bool down) {
+  return XTestFakeKeyEvent(display, keycode, down ? True : False, CurrentTime);
+}
+
+bool press_keycode(Display* display, KeyCode keycode) {
+  if (!keycode) return false;
+  bool down = send_key(display, keycode, true);
+  bool up = send_key(display, keycode, false);
+  XSync(display, False);
+  return down && up;
+}
+
+struct KeyStroke {
+  KeyCode key = 0;
+  bool shift = false;
+  bool level3 = false;
+};
+
+bool type_text(Display* display, const char* utf8, size_t length) {
+  // Resolve every character against the active XKB layout and lock state
+  // before sending text. Unmapped characters would otherwise be dropped.
+  XkbStateRec keyboard;
+  if (XkbGetState(display, XkbUseCoreKbd, &keyboard) != Success) return false;
+  const KeyCode shift_key = XKeysymToKeycode(display, XK_Shift_L);
+  const KeyCode level3_key = XKeysymToKeycode(display, XK_ISO_Level3_Shift);
+  const unsigned int level3_mask = level3_key
+      ? XkbKeysymToModifiers(display, XK_ISO_Level3_Shift) : 0;
+  int first, last;
+  XDisplayKeycodes(display, &first, &last);
+  std::vector<KeyStroke> strokes;
+  const char* end = utf8 + length;
+  for (const char* start = utf8; start < end; start = g_utf8_next_char(start)) {
+    gunichar cp = g_utf8_get_char_validated(start, end - start);
+    if (cp == static_cast<gunichar>(-1) || cp == static_cast<gunichar>(-2)) {
+      return false;
+    }
+    const KeySym wanted = cp <= 0xff ? cp : 0x01000000 + cp;
+    KeyStroke stroke;
+    for (unsigned int level = 0; level < 4 && !stroke.key; ++level) {
+      bool shift = level & 1, level3 = level & 2;
+      if ((shift && !shift_key) || (level3 && !level3_mask)) continue;
+      unsigned int mods = keyboard.mods | (shift ? ShiftMask : 0) |
+                          (level3 ? level3_mask : 0);
+      for (int key = first; key <= last; ++key) {
+        KeySym actual = NoSymbol;
+        unsigned int consumed;
+        if (XkbLookupKeySym(display, static_cast<KeyCode>(key),
+                            XkbBuildCoreState(mods, keyboard.group), &consumed,
+                            &actual) && actual == wanted) {
+          stroke = {static_cast<KeyCode>(key), shift, level3};
+          break;
+        }
+      }
+    }
+    if (!stroke.key) return false;
+    strokes.push_back(stroke);
+  }
+  for (const auto& stroke : strokes) {
+    if (!target_ready()) return false;
+    bool sent = true;
+    if (stroke.shift) sent = send_key(display, shift_key, true);
+    if (stroke.level3) sent = send_key(display, level3_key, true) && sent;
+    if (sent) sent = press_keycode(display, stroke.key);
+    if (stroke.level3) sent = send_key(display, level3_key, false) && sent;
+    if (stroke.shift) sent = send_key(display, shift_key, false) && sent;
+    XSync(display, False);
+    if (!sent) return false;
+  }
+  return true;
+}
+
+bool press_named_key(Display* display, const std::string& key) {
   KeySym sym;
   if (key == "tab") sym = XK_Tab;
   else if (key == "enter") sym = XK_Return;
@@ -143,63 +298,85 @@ void press_named_key(Display* display, const std::string& key) {
   else if (key == "subtract") sym = XK_minus;
   else if (key == "multiply") sym = XK_asterisk;
   else if (key == "divide") sym = XK_slash;
-  else return;
-  KeyCode keycode = XKeysymToKeycode(display, sym);
-  if (keycode == 0) return;
-  press_keycode(display, keycode);
+  else if (key == "capslock") sym = XK_Caps_Lock;
+  else return false;
+  return press_keycode(display, XKeysymToKeycode(display, sym));
 }
 
-void clear_field(Display* display) {
+bool clear_field(Display* display) {
   KeyCode ctrl = XKeysymToKeycode(display, XK_Control_L);
   KeyCode a = XKeysymToKeycode(display, XK_a);
   KeyCode del = XKeysymToKeycode(display, XK_Delete);
-  if (ctrl == 0 || a == 0 || del == 0) return;
-  send_key(display, ctrl, false);
-  press_keycode(display, a);
-  send_key(display, ctrl, true);
+  if (!ctrl || !a || !del) return false;
+  bool selected = send_key(display, ctrl, true) && press_keycode(display, a);
+  bool released = send_key(display, ctrl, false);
   XSync(display, False);
-  press_keycode(display, del);
+  return selected && released && target_ready() && press_keycode(display, del);
 }
 
 FlMethodResponse* handle_method_call(FlMethodCall* call) {
   const gchar* name = fl_method_call_get_name(call);
   FlValue* args = fl_method_call_get_args(call);
 
-  if (g_strcmp0(name, "isHotkeyRegistered") == 0) {
-    if (!g_state.x11) {
-      // Wayland or no X display.
-      FlValue* details = fl_value_new_string(
-          "Wayland sessions do not allow global hotkeys or input injection");
-      return FL_METHOD_RESPONSE(
-          fl_method_error_response_new("unsupported", "wayland", details));
-    }
+  if (g_strcmp0(name, "setHotkey") == 0) {
     return FL_METHOD_RESPONSE(fl_method_success_response_new(
-        fl_value_new_bool(g_state.hotkey_grabbed)));
+        fl_value_new_bool(g_state.event_source != 0 && set_hotkey(args))));
   }
 
-  if (!g_state.x11 || g_state.display == nullptr) {
+  if (!g_state.display) {
     return FL_METHOD_RESPONSE(
-        fl_method_error_response_new("unsupported", "wayland", nullptr));
+        fl_method_error_response_new("unsupported", nullptr, nullptr));
   }
 
-  if (g_strcmp0(name, "typeText") == 0) {
-    if (fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
-      type_text(g_state.display, fl_value_get_string(args));
-    }
-    return FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(TRUE)));
+  if (g_strcmp0(name, "claimTarget") == 0) {
+    bool claimed = !g_state.claimed && g_state.target != None &&
+                   fl_value_get_type(args) == FL_VALUE_TYPE_INT &&
+                   fl_value_get_int(args) == g_state.request_id;
+    if (claimed) g_state.claimed = true;
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(claimed)));
   }
-  if (g_strcmp0(name, "pressKey") == 0) {
-    if (fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
-      press_named_key(g_state.display, fl_value_get_string(args));
+  if (g_strcmp0(name, "focusPicker") == 0) {
+    if (g_state.claimed) {
+      gtk_window_present_with_time(g_state.picker, g_state.hotkey_time);
     }
-    return FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(TRUE)));
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   }
-  if (g_strcmp0(name, "clearField") == 0) {
-    clear_field(g_state.display);
-    return FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(TRUE)));
+  if (g_strcmp0(name, "restoreTarget") == 0) {
+    restore_target();
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  }
+  if (g_strcmp0(name, "targetReady") == 0) {
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(target_ready())));
+  }
+  if (g_strcmp0(name, "endSession") == 0) {
+    g_state.claimed = false;
+    g_state.target = None;
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   }
 
-  return FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  const bool text = g_strcmp0(name, "typeText") == 0;
+  const bool key = g_strcmp0(name, "pressKey") == 0;
+  if (!text && !key && g_strcmp0(name, "clearField") != 0) {
+    return FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  if (!target_ready()) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new("target_unavailable", nullptr, nullptr));
+  }
+  if ((text || key) && fl_value_get_type(args) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new("bad_args", nullptr, nullptr));
+  }
+  bool sent;
+  if (text) {
+    const char* value = fl_value_get_string(args);
+    sent = type_text(g_state.display, value, std::strlen(value));
+  } else if (key) {
+    sent = press_named_key(g_state.display, fl_value_get_string(args));
+  } else {
+    sent = clear_field(g_state.display);
+  }
+  if (sent) return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  const char* error = target_ready() ? "input_failed" : "target_unavailable";
+  return FL_METHOD_RESPONSE(fl_method_error_response_new(error, nullptr, nullptr));
 }
 
 void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
@@ -209,27 +386,40 @@ void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
   g_object_unref(response);
 }
 
+void picker_destroyed(GtkWidget*, gpointer) {
+  if (g_state.event_source) g_source_remove(g_state.event_source);
+  if (g_state.display) XCloseDisplay(g_state.display);
+  if (g_state.channel) {
+    fl_method_channel_set_method_call_handler(g_state.channel, nullptr, nullptr,
+                                             nullptr);
+    g_object_unref(g_state.channel);
+  }
+  g_state = AutotypeState{};
+}
+
 }  // namespace
 
-void register_autotype_channel(FlBinaryMessenger* messenger) {
+void register_autotype_channel(FlBinaryMessenger* messenger, GtkWindow* picker) {
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   g_state.channel = fl_method_channel_new(messenger, kChannelName,
                                           FL_METHOD_CODEC(codec));
 
-  // Detect the session type: X11 via GDK, Wayland otherwise.
+  g_state.picker = picker;
+  g_signal_connect(picker, "destroy", G_CALLBACK(picker_destroyed), nullptr);
   GdkDisplay* gdk_display = gdk_display_get_default();
-  gboolean is_x11 = gdk_display != nullptr &&
-                    GDK_IS_X11_DISPLAY(gdk_display);
-  if (is_x11) {
-    g_state.display = GDK_DISPLAY_XDISPLAY(gdk_display);
+  if (gdk_display && GDK_IS_X11_DISPLAY(gdk_display)) {
+    g_state.gdk_display = gdk_display;
+    g_state.display = XOpenDisplay(gdk_display_get_name(gdk_display));
+  }
+  if (g_state.display) {
     g_state.root = DefaultRootWindow(g_state.display);
-    g_state.x11 = true;
-    bind_hotkey_to_glib();
-    // Poll the dedicated X connection for root-window key grabs. A 40ms
-    // interval is cheap and keeps hotkey latency imperceptible.
-    g_timeout_add(40, poll_x_events, nullptr);
-  } else {
-    g_state.x11 = false;
+    g_state.active_window = XInternAtom(g_state.display, "_NET_ACTIVE_WINDOW", False);
+    int event, error, major, minor;
+    if (XTestQueryExtension(g_state.display, &event, &error, &major, &minor)) {
+      g_state.num_lock = XkbKeysymToModifiers(g_state.display, XK_Num_Lock);
+      XkbSetDetectableAutoRepeat(g_state.display, True, nullptr);
+      g_state.event_source = g_timeout_add(40, poll_x_events, nullptr);
+    }
   }
 
   fl_method_channel_set_method_call_handler(g_state.channel, method_call_cb,
