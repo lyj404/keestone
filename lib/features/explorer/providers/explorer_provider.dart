@@ -149,10 +149,16 @@ final entrySortOptionProvider = StateProvider<EntrySortOption>(
 );
 
 /// Whether multi-select mode is active.
-final isMultiSelectModeProvider = StateProvider<bool>((ref) => false);
+final isMultiSelectModeProvider = StateProvider<bool>((ref) {
+  ref.watch(databaseProvider.select((state) => state.value));
+  return false;
+});
 
 /// Set of currently selected entries in multi-select mode.
-final selectedEntriesProvider = StateProvider<Set<KdbxEntry>>((ref) => {});
+final selectedEntriesProvider = StateProvider<Set<KdbxEntry>>((ref) {
+  ref.watch(databaseProvider.select((state) => state.value));
+  return {};
+});
 
 /// Current mobile bottom tab index (0=Entries, 1=Totp, 2=Search, 3=Tools).
 final mobileTabIndexProvider = StateProvider<int>((ref) => 0);

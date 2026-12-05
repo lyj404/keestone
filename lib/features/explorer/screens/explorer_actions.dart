@@ -800,16 +800,24 @@ extension _ExplorerActions on _ExplorerBodyState {
     ref.read(selectedEntriesProvider.notifier).state = {};
   }
 
+  bool _isCurrentBatchDatabase(WidgetRef ref, KdbxDatabase? database) =>
+      database != null &&
+      identical(database, ref.read(databaseProvider).value) &&
+      identical(database, ref.read(databaseServiceProvider).db);
+
   Future<void> _batchDelete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context)!;
     final selected = ref.read(selectedEntriesProvider);
     if (selected.isEmpty) return;
+    final db = ref.read(databaseProvider).value;
     final confirmed = await showMoveToRecycleBinDialog(
       context: context,
       title: l10n.batchDelete,
       message: l10n.batchDeleteConfirm(selected.length),
     );
-    if (!confirmed) return;
+    if (!confirmed || !context.mounted || !_isCurrentBatchDatabase(ref, db)) {
+      return;
+    }
     final service = ref.read(databaseServiceProvider);
     for (final entry in selected) {
       service.deleteItem(entry);
@@ -831,7 +839,11 @@ extension _ExplorerActions on _ExplorerBodyState {
       db: db,
       excludeGroup: currentGroup,
     );
-    if (target == null) return;
+    if (target == null ||
+        !context.mounted ||
+        !_isCurrentBatchDatabase(ref, db)) {
+      return;
+    }
     for (final entry in selected) {
       service.moveItem(entry, target);
     }
@@ -843,6 +855,7 @@ extension _ExplorerActions on _ExplorerBodyState {
     final l10n = AppLocalizations.of(context)!;
     final selected = ref.read(selectedEntriesProvider);
     if (selected.isEmpty) return;
+    final db = ref.read(databaseProvider).value;
     final tagController = TextEditingController();
     final tag = await showDialog<String>(
       context: context,
@@ -867,7 +880,12 @@ extension _ExplorerActions on _ExplorerBodyState {
       ),
     );
     tagController.dispose();
-    if (tag == null || tag.isEmpty) return;
+    if (tag == null ||
+        tag.isEmpty ||
+        !context.mounted ||
+        !_isCurrentBatchDatabase(ref, db)) {
+      return;
+    }
     for (final entry in selected) {
       final tags = entry.tags ?? [];
       if (!tags.contains(tag)) {

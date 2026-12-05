@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:keestone/features/database/data/database_service.dart';
 import 'package:keestone/features/database/providers/database_provider.dart';
+import 'package:keestone/features/explorer/providers/explorer_provider.dart';
 import 'package:keestone/features/explorer/screens/explorer_screen.dart';
 import 'package:keestone/features/settings/providers/settings_provider.dart';
 import 'package:keestone/l10n/app_localizations.dart';
@@ -12,6 +14,10 @@ import 'package:material_ui/material_ui.dart';
 
 class _OpenDatabaseNotifier extends DatabaseNotifier {
   _OpenDatabaseNotifier(super.ref, KdbxDatabase database) {
+    publishDatabase(database);
+  }
+
+  void publishDatabase(KdbxDatabase? database) {
     state = AsyncData(database);
   }
 }
@@ -73,6 +79,51 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  test('batch selection resets when the active database changes', () async {
+    final original = service.db!;
+    final container = ProviderContainer.test(
+      overrides: [
+        databaseServiceProvider.overrideWithValue(service),
+        databaseProvider.overrideWith(
+          (ref) => _OpenDatabaseNotifier(ref, original),
+        ),
+      ],
+    );
+    final notifier =
+        container.read(databaseProvider.notifier) as _OpenDatabaseNotifier;
+
+    void selectEntry(KdbxDatabase database) {
+      container.read(isMultiSelectModeProvider.notifier).state = true;
+      container.read(selectedEntriesProvider.notifier).state = {
+        database.root.entries.first,
+      };
+    }
+
+    void expectSelectionCleared() {
+      expect(container.read(isMultiSelectModeProvider), isFalse);
+      expect(container.read(selectedEntriesProvider), isEmpty);
+    }
+
+    selectEntry(original);
+    notifier.publishDatabase(original);
+    expect(container.read(isMultiSelectModeProvider), isTrue);
+    expect(container.read(selectedEntriesProvider), {
+      original.root.entries.first,
+    });
+
+    final replacement = await service.reloadFromBytes(
+      Uint8List.fromList(await original.save()),
+    );
+    notifier.publishDatabase(replacement);
+    expectSelectionCleared();
+
+    selectEntry(replacement);
+    notifier.publishDatabase(null);
+    expectSelectionCleared();
+    notifier.publishDatabase(original);
+    expectSelectionCleared();
+  });
 
   for (final wide in [true, false]) {
     final layout = wide ? 'wide' : 'narrow';
