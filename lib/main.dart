@@ -197,7 +197,6 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
           title: l10n.autotypePickTitle,
           search: l10n.searchEntries,
           noResults: l10n.noResults,
-          cancel: l10n.cancel,
           hotkey: service.status.hotkey.label,
           windowsAppearance: Platform.isWindows
               ? (

@@ -38,7 +38,10 @@ class EntryEditScreen extends ConsumerStatefulWidget {
 
 class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   final _scrollController = ScrollController();
-  final _titleCtrl = TextEditingController();
+  // Start with a valid selection so autofocus doesn't count as an edit.
+  final _titleCtrl = TextEditingController.fromValue(
+    const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+  );
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
@@ -230,6 +233,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
                 children: [
                   TextFormField(
                     controller: _titleCtrl,
+                    autofocus: !_isEdit,
                     onChanged: (value) {
                       if (_showTitleError && value.trim().isNotEmpty) {
                         setState(() => _showTitleError = false);
@@ -259,6 +263,22 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
                     decoration: InputDecoration(
                       labelText: l10n.username,
                       prefixIcon: const Icon(Icons.person_outline_rounded),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
+                  ),
+                  Divider(
+                    height: 1,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.15),
+                  ),
+                  TextFormField(
+                    controller: _urlCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.url,
+                      prefixIcon: const Icon(Icons.link_rounded),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
@@ -299,25 +319,8 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              // Details card
               _SectionCard(
                 children: [
-                  TextFormField(
-                    controller: _urlCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.url,
-                      prefixIcon: const Icon(Icons.link_rounded),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.15),
-                  ),
                   TextFormField(
                     controller: _notesCtrl,
                     decoration: InputDecoration(

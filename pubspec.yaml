@@ -1,7 +1,7 @@
 name: keestone
 description: "A KeePass-compatible password manager built with Flutter."
 publish_to: 'none'
-version: 1.0.3+25
+version: 1.0.4+26
 environment:
   sdk: ^3.13.0
 

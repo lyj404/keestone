@@ -12,7 +12,6 @@ Future<void> openPicker(WidgetTester tester, List<int?> results) async {
         title: 'AutoType',
         searchLabel: 'Search entries',
         noResultsLabel: 'No results',
-        cancelLabel: 'Cancel',
         hotkey: 'Ctrl+Alt+A',
         entries: const [
           (title: '其他', username: 'another'),
@@ -66,7 +65,6 @@ void main() {
       'title': 'AutoType',
       'search': 'Search entries',
       'noResults': 'No results',
-      'cancel': 'Cancel',
       'hotkey': 'Ctrl+Alt+A',
       'entries': [
         [title, 'username'],
@@ -142,20 +140,12 @@ void main() {
     expect(results, [null]);
   });
 
-  testWidgets('Cancel closes without choosing the highlighted row', (
-    tester,
-  ) async {
-    final results = <int?>[];
-    await openPicker(tester, results);
-    await tester.tap(find.text('Cancel'));
-    expect(results, [null]);
-  });
-
   testWidgets('the close button keeps a small inset at the upper right', (
     tester,
   ) async {
     final results = <int?>[];
     await openPicker(tester, results);
+    expect(find.text('Cancel'), findsNothing);
     final close = find.byTooltip('Close');
     final window = tester.getRect(find.byType(Scaffold));
     final button = tester.getRect(close);

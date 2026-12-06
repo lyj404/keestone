@@ -611,12 +611,8 @@ void show_picker(FlMethodCall* call) {
   g_state.empty_label = GTK_LABEL(gtk_label_new(label("noResults")));
   gtk_box_pack_start(GTK_BOX(box), GTK_WIDGET(g_state.empty_label), TRUE, TRUE, 0);
 
-  GtkWidget* cancel = gtk_button_new_with_label(label("cancel"));
-  gtk_widget_set_halign(cancel, GTK_ALIGN_END);
-  gtk_box_pack_end(GTK_BOX(box), cancel, FALSE, FALSE, 0);
-  g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_widget_destroy), g_state.picker);
   for (auto* widget : {GTK_WIDGET(g_state.picker), GTK_WIDGET(g_state.search),
-                       GTK_WIDGET(g_state.results), g_state.scroller, cancel,
+                       GTK_WIDGET(g_state.results), g_state.scroller,
                        gtk_scrolled_window_get_vscrollbar(
                            GTK_SCROLLED_WINDOW(g_state.scroller))}) {
     gtk_widget_add_events(widget, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK |

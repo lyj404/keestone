@@ -91,7 +91,6 @@ class AutoTypeNative {
     required String title,
     required String search,
     required String noResults,
-    required String cancel,
     required String hotkey,
     required List<List<String>> entries,
     ({bool dark, ThemeSeed seed, String locale, String fontLanguage})?
@@ -100,7 +99,6 @@ class AutoTypeNative {
     'title': title,
     'search': search,
     'noResults': noResults,
-    'cancel': cancel,
     'hotkey': hotkey,
     'entries': entries,
     if (windowsAppearance case final appearance?) ...{

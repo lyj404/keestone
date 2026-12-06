@@ -100,7 +100,7 @@ class AutoTypeWindow::Picker {
       const auto it = data->find(Value(key));
       return it == data->end() ? nullptr : &it->second;
     };
-    for (const char* key : {"title", "search", "noResults", "cancel", "hotkey",
+    for (const char* key : {"title", "search", "noResults", "hotkey",
                             "locale", "fontLanguage", "seed"}) {
       const auto* value = field(key);
       if (!value || !std::holds_alternative<std::string>(*value)) {

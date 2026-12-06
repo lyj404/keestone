@@ -130,7 +130,18 @@ void main() {
       final title = find.widgetWithText(TextField, 'Title');
       final note = find.widgetWithText(TextField, 'Note Content');
 
-      void expectTitleFocused() {
+      void expectCommonFieldsFirstAndTitleFocused() {
+        final fields = find.descendant(
+          of: sheet,
+          matching: find.byType(TextField),
+        );
+        expect(
+          tester
+              .widgetList<TextField>(fields)
+              .take(3)
+              .map((field) => field.decoration?.labelText),
+          ['Title', 'Username', 'URL'],
+        );
         final editableTitle = find.descendant(
           of: title,
           matching: find.byType(EditableText),
@@ -149,11 +160,20 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(ListTile, name), kind: pointer);
         await tester.pumpAndSettle();
-        expectTitleFocused();
+        expectCommonFieldsFirstAndTitleFocused();
       }
 
-      expectTitleFocused();
-      await selectTemplate('Login');
+      expectCommonFieldsFirstAndTitleFocused();
+      for (final name in [
+        'Login',
+        'Bank Account',
+        'Credit Card',
+        'Server',
+        'Identity',
+        'Software License',
+      ]) {
+        await selectTemplate(name);
+      }
       await selectTemplate('Secure Note');
       tester.testTextInput.enterText('Example entry');
       await tester.pump();
@@ -405,6 +425,18 @@ void main() {
       unawaited(router.push<void>('/entry/edit'));
       await tester.pumpAndSettle();
       final editorTitle = find.widgetWithText(TextFormField, 'Title');
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: editorTitle,
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .hasPrimaryFocus,
+        isTrue,
+      );
       await tester.enterText(editorTitle, '   ');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();

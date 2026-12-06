@@ -230,13 +230,6 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      // Template-only fields (standard keys use the inputs below)
-                      for (final field
-                          in _template?.fields ?? const <TemplateField>[])
-                        if (!AppConstants.standardKeys.contains(field.key)) ...[
-                          _templateFieldInput(field, l10n),
-                          const SizedBox(height: 12),
-                        ],
                       TextField(
                         key: const ValueKey('entry-title'),
                         controller: _titleCtrl,
@@ -267,6 +260,20 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  TextField(
+                    controller: _urlCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.url,
+                      prefixIcon: const Icon(Icons.link_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final field
+                      in _template?.fields ?? const <TemplateField>[])
+                    if (!AppConstants.standardKeys.contains(field.key)) ...[
+                      _templateFieldInput(field, l10n),
+                      const SizedBox(height: 12),
+                    ],
                   TextField(
                     controller: _passwordCtrl,
                     obscureText: _obscure,
@@ -299,14 +306,6 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _urlCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.url,
-                      prefixIcon: const Icon(Icons.link_rounded),
                     ),
                   ),
                   const SizedBox(height: 12),

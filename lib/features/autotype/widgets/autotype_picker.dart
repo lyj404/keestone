@@ -52,7 +52,6 @@ Widget _buildPickerSession(int id, Map<Object?, Object?> data) {
     'title': final String title,
     'search': final String search,
     'noResults': final String noResults,
-    'cancel': final String cancel,
     'hotkey': final String hotkey,
     'entries': final List<Object?> entries,
   }) {
@@ -72,7 +71,6 @@ Widget _buildPickerSession(int id, Map<Object?, Object?> data) {
         title: title,
         searchLabel: search,
         noResultsLabel: noResults,
-        cancelLabel: cancel,
         hotkey: hotkey,
         entries: [
           for (final row in entries)
@@ -99,7 +97,6 @@ class AutoTypePicker extends StatefulWidget {
     required this.title,
     required this.searchLabel,
     required this.noResultsLabel,
-    required this.cancelLabel,
     required this.hotkey,
     required this.entries,
     required this.onFinish,
@@ -109,7 +106,6 @@ class AutoTypePicker extends StatefulWidget {
   final String title;
   final String searchLabel;
   final String noResultsLabel;
-  final String cancelLabel;
   final String hotkey;
   final List<({String title, String username})> entries;
   final ValueChanged<int?> onFinish;
@@ -360,19 +356,9 @@ class _AutoTypePickerState extends State<AutoTypePicker> {
                       ),
                     ),
                     const SizedBox(height: ClayLayout.space12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.hotkey,
-                            style: theme.textTheme.labelMedium,
-                          ),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => _finish(null),
-                          child: Text(widget.cancelLabel),
-                        ),
-                      ],
+                    Text(
+                      widget.hotkey,
+                      style: theme.textTheme.labelMedium,
                     ),
                   ],
                 ),
