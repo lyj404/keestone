@@ -9,9 +9,10 @@
 #include <libgen.h>
 #include <unistd.h>
 
-#include "flutter/generated_plugin_registrant.h"
-#include "secure_storage_channel.h"
 #include "autotype_channel.h"
+#include "flutter/generated_plugin_registrant.h"
+#include "legacy_keyring_migration.h"
+#include "secure_storage_channel.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -23,8 +24,14 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
-  GtkWindow* window =
-      GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  GtkApplication* gtk_application = GTK_APPLICATION(application);
+  GtkWindow* existing_window = gtk_application_get_active_window(gtk_application);
+  if (existing_window != nullptr) {
+    gtk_window_present(existing_window);
+    return;
+  }
+
+  GtkWindow* window = GTK_WINDOW(gtk_application_window_new(gtk_application));
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -107,11 +114,9 @@ static gboolean my_application_local_command_line(GApplication* application, gch
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  //MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+  // Run only in the primary process, before Flutter starts using secure storage.
+  migrate_legacy_keyring();
 }
 
 // Implements GApplication::shutdown.
@@ -149,6 +154,5 @@ MyApplication* my_application_new() {
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_NON_UNIQUE,
                                      nullptr));
 }

@@ -26,7 +26,7 @@
 
 namespace {
 
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr const wchar_t kWindowClassName[] = L"KeeStoneMainWindow";
 
 constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
@@ -364,6 +364,10 @@ RECT Win32Window::GetClientArea() {
 
 HWND Win32Window::GetHandle() {
   return window_handle_;
+}
+
+HWND Win32Window::FindExistingWindow() {
+  return ::FindWindowW(kWindowClassName, nullptr);
 }
 
 void Win32Window::SetQuitOnClose(bool quit_on_close) {

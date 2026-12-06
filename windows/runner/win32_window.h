@@ -49,6 +49,9 @@ class Win32Window {
   // window properties. Returns nullptr if the window has been destroyed.
   HWND GetHandle();
 
+  // Finds the main window for activation from a second launch.
+  static HWND FindExistingWindow();
+
   // If true, closing this window will quit the application.
   void SetQuitOnClose(bool quit_on_close);
 
