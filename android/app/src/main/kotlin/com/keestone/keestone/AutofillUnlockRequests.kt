@@ -1,6 +1,14 @@
 package com.keestone.keestone
 
-internal data class AutofillSelection(val targetLabel: String, val username: Boolean, val password: Boolean)
+internal data class AutofillSelection(
+    val targetLabel: String,
+    val username: Boolean,
+    val password: Boolean,
+    val associationPackage: String? = null,
+)
+
+internal fun autofillAssociationPackage(packageName: String, domain: String?, trustedBrowser: Boolean): String? =
+    packageName.takeIf { domain == null && !trustedBrowser }
 
 internal object AutofillUnlockRequests {
     private data class Request(val selection: AutofillSelection?, val callback: (Boolean, String?) -> Unit)

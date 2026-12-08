@@ -32,7 +32,12 @@ class AutofillUnlockActivity : Activity() {
             val label = if (target.domain != null && target.webTrust == AutofillWebTrustResult.VERIFIED_APP) {
                 "${target.domain} (${target.packageName})"
             } else target.domain ?: target.packageName
-            val selection = AutofillSelection(label, target.usernameIds.isNotEmpty(), target.passwordIds.isNotEmpty())
+            val associationPackage = autofillAssociationPackage(
+                target.packageName, target.domain, target.webTrust == AutofillWebTrustResult.TRUSTED_BROWSER,
+            )
+            val selection = AutofillSelection(
+                label, target.usernameIds.isNotEmpty(), target.passwordIds.isNotEmpty(), associationPackage,
+            )
             AutofillUnlockRequests.registerSelection(request, selection) { uuid ->
                 if (uuid == null) finish() else authenticateSelection(target, uuid)
             }

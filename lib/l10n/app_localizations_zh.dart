@@ -1698,6 +1698,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autofillChooseEntry => '选择 KeeStone 条目';
 
   @override
+  String get autofillRememberApp => '记住此应用';
+
+  @override
+  String get autofillRememberAppFailed => '未能保存此应用的关联，仍可填充本次选择的账号。';
+
+  @override
+  String get autofillRememberAppSyncFailed =>
+      '已在此设备记住应用，但云同步失败，请在 KeeStone 中重试同步。';
+
+  @override
   String get autofillUnlock => '解锁 KeeStone';
 
   @override

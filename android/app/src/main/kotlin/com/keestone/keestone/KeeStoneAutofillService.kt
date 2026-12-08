@@ -128,7 +128,11 @@ class KeeStoneAutofillService : AutofillService() {
         if (signal.isCanceled) return null
         val snapshot = AutofillSnapshotReader.query(this, verifiedTarget, "request")
         val hasMatches = snapshot is AutofillSnapshotResult.Available && snapshot.matches.isNotEmpty()
-        if (!canOfferAutofill(target.standaloneNativeUsername, userRequested, hasMatches)) {
+        if (!canOfferAutofill(
+                target.standaloneNativeUsername, userRequested, hasMatches,
+                snapshotAvailable = snapshot is AutofillSnapshotResult.Available,
+            )
+        ) {
             AutofillDiagnostics.record(this, "response=none reason=standalone-username-without-package-match", target.requestId)
             return null
         }

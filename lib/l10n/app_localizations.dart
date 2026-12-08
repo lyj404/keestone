@@ -3307,6 +3307,24 @@ abstract class AppLocalizations {
   /// **'选择 KeeStone 条目'**
   String get autofillChooseEntry;
 
+  /// No description provided for @autofillRememberApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'记住此应用'**
+  String get autofillRememberApp;
+
+  /// No description provided for @autofillRememberAppFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'未能保存此应用的关联，仍可填充本次选择的账号。'**
+  String get autofillRememberAppFailed;
+
+  /// No description provided for @autofillRememberAppSyncFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在此设备记住应用，但云同步失败，请在 KeeStone 中重试同步。'**
+  String get autofillRememberAppSyncFailed;
+
   /// No description provided for @autofillUnlock.
   ///
   /// In zh, this message translates to:

@@ -12,6 +12,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../core/utils/logger.dart';
 import '../../database/providers/database_provider.dart';
 import '../providers/autofill_provider.dart';
+import 'autofill_app_association.dart';
 
 /// Coordinates a pending Android fill request with the existing vault UI.
 class AutofillMethodHandler with WidgetsBindingObserver {
@@ -21,7 +22,8 @@ class AutofillMethodHandler with WidgetsBindingObserver {
   String? _token;
   bool _preparing = false;
   bool _completing = false;
-  DialogRoute<String>? _picker;
+  DialogRoute<AutofillEntrySelection>? _picker;
+  DialogRoute<void>? _notice;
   ProviderSubscription<AsyncValue<KdbxDatabase?>>? _database;
   ProviderSubscription<bool>? _enabled;
 
@@ -74,6 +76,7 @@ class AutofillMethodHandler with WidgetsBindingObserver {
               target,
               request?['username'] == true,
               request?['password'] == true,
+              request?['associationPackage'] as String?,
             );
       _database = globalContainer.listen(databaseProvider, (previous, state) {
         final database = state.asData?.value;
@@ -104,6 +107,7 @@ class AutofillMethodHandler with WidgetsBindingObserver {
     String target,
     bool username,
     bool password,
+    String? associationPackage,
   ) async {
     if (_preparing || _token != token) return;
     _preparing = true;
@@ -137,23 +141,87 @@ class AutofillMethodHandler with WidgetsBindingObserver {
           ),
         )
         .toList();
-    final route = DialogRoute<String>(
+    final route = DialogRoute<AutofillEntrySelection>(
       context: navigator.context,
-      builder: (_) => _AutofillEntryPicker(target: target, entries: entries),
+      builder: (_) => AutofillEntryPicker(
+        target: target,
+        entries: entries,
+        associationPackage: associationPackage,
+      ),
     );
     _picker = route;
-    final uuid = await navigator.push(route);
+    final selection = await navigator.push(route);
     if (_token != token) return;
     _picker = null;
-    _preparing = false;
-    if (uuid == null ||
+    if (selection == null ||
         !identical(
           globalContainer.read(databaseProvider).asData?.value,
           database,
         )) {
       await _complete(token, false);
     } else {
-      await _publish(token, uuid: uuid);
+      final result = await AutofillAppAssociation.remember(
+        remember: selection.rememberApp,
+        packageName: associationPackage,
+        entryUuid: selection.uuid,
+        service: service,
+        database: database,
+        isCurrent: () =>
+            _token == token &&
+            identical(
+              globalContainer.read(databaseProvider).asData?.value,
+              database,
+            ),
+        save: (mutate, onLocalCommitted) => globalContainer
+            .read(databaseProvider.notifier)
+            .saveWithLocalCommit(
+              database: database,
+              mutate: mutate,
+              onLocalCommitted: onLocalCommitted,
+            ),
+      );
+      if (_token != token) return;
+      if (result == AutofillAssociationResult.unavailable) {
+        await _complete(token, false);
+        return;
+      }
+      if (result == AutofillAssociationResult.failed ||
+          result == AutofillAssociationResult.savedLocally) {
+        if (!navigator.mounted) {
+          await _complete(token, false);
+          return;
+        }
+        final l10n = AppLocalizations.of(navigator.context)!;
+        final notice = DialogRoute<void>(
+          context: navigator.context,
+          builder: (context) => AlertDialog(
+            content: Text(
+              result == AutofillAssociationResult.failed
+                  ? l10n.autofillRememberAppFailed
+                  : l10n.autofillRememberAppSyncFailed,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(l10n.confirm),
+              ),
+            ],
+          ),
+        );
+        _notice = notice;
+        await navigator.push(notice);
+        if (_token != token) return;
+        _notice = null;
+      }
+      if (!identical(
+        globalContainer.read(databaseProvider).asData?.value,
+        database,
+      )) {
+        await _complete(token, false);
+        return;
+      }
+      _preparing = false;
+      await _publish(token, uuid: selection.uuid);
     }
   }
 
@@ -202,6 +270,11 @@ class AutofillMethodHandler with WidgetsBindingObserver {
     if (picker != null && picker.isActive) {
       picker.navigator?.removeRoute(picker);
     }
+    final notice = _notice;
+    _notice = null;
+    if (notice != null && notice.isActive) {
+      notice.navigator?.removeRoute(notice);
+    }
     _database?.close();
     _enabled?.close();
     _database = null;
@@ -209,20 +282,28 @@ class AutofillMethodHandler with WidgetsBindingObserver {
   }
 }
 
-typedef _PickerEntry = ({String uuid, String title, String username});
+typedef AutofillPickerEntry = ({String uuid, String title, String username});
+typedef AutofillEntrySelection = ({String uuid, bool rememberApp});
 
-class _AutofillEntryPicker extends StatefulWidget {
-  const _AutofillEntryPicker({required this.target, required this.entries});
+class AutofillEntryPicker extends StatefulWidget {
+  const AutofillEntryPicker({
+    super.key,
+    required this.target,
+    required this.entries,
+    this.associationPackage,
+  });
 
   final String target;
-  final List<_PickerEntry> entries;
+  final List<AutofillPickerEntry> entries;
+  final String? associationPackage;
 
   @override
-  State<_AutofillEntryPicker> createState() => _AutofillEntryPickerState();
+  State<AutofillEntryPicker> createState() => _AutofillEntryPickerState();
 }
 
-class _AutofillEntryPickerState extends State<_AutofillEntryPicker> {
+class _AutofillEntryPickerState extends State<AutofillEntryPicker> {
   String _search = '';
+  bool _rememberApp = false;
 
   @override
   Widget build(BuildContext context) {
@@ -243,6 +324,18 @@ class _AutofillEntryPickerState extends State<_AutofillEntryPicker> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.target),
+            if (AutofillAppAssociation.isValidPackage(
+              widget.associationPackage,
+            ))
+              CheckboxListTile(
+                title: Text(l10n.autofillRememberApp),
+                subtitle: Text(widget.associationPackage!),
+                value: _rememberApp,
+                onChanged: (value) =>
+                    setState(() => _rememberApp = value ?? false),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
             const SizedBox(height: 8),
             TextField(
               decoration: InputDecoration(hintText: l10n.searchEntries),
@@ -264,7 +357,9 @@ class _AutofillEntryPickerState extends State<_AutofillEntryPicker> {
                               entry.title.isEmpty || entry.username.isEmpty
                               ? null
                               : Text(entry.username),
-                          onTap: () => Navigator.of(context).pop(entry.uuid),
+                          onTap: () => Navigator.of(
+                            context,
+                          ).pop((uuid: entry.uuid, rememberApp: _rememberApp)),
                         );
                       },
                     ),

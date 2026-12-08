@@ -278,17 +278,39 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     return _startSave();
   }
 
-  Future<bool> _startSave() {
+  Future<bool> saveWithLocalCommit({
+    required KdbxDatabase database,
+    required void Function() mutate,
+    required void Function() onLocalCommitted,
+  }) async {
+    final session = _session;
+    bool isCurrent() =>
+        session == _session &&
+        identical(state.asData?.value, database) &&
+        identical(_service.db, database);
+    while (_saveInFlight != null) {
+      await _saveInFlight;
+      if (!isCurrent()) return false;
+    }
+    if (!isCurrent()) return false;
+    mutate();
+    if (!isCurrent()) return false;
+    return _startSave(onLocalCommitted: onLocalCommitted);
+  }
+
+  Future<bool> _startSave({void Function()? onLocalCommitted}) {
     final session = _session;
     late Future<bool> future;
-    future = _doSave(session).whenComplete(() {
-      if (identical(_saveInFlight, future)) _saveInFlight = null;
-    });
+    future = _doSave(session, onLocalCommitted: onLocalCommitted).whenComplete(
+      () {
+        if (identical(_saveInFlight, future)) _saveInFlight = null;
+      },
+    );
     _saveInFlight = future;
     return future;
   }
 
-  Future<bool> _doSave(int session) async {
+  Future<bool> _doSave(int session, {void Function()? onLocalCommitted}) async {
     if (session != _session || !_service.isOpen) return false;
 
     final wasDirty = _service.isDirty;
@@ -299,6 +321,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       log.e('Local save failed', error: e);
       return false;
     }
+    onLocalCommitted?.call();
     if (session != _session || !_service.isOpen) return false;
     final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     // Schedule publication independently of the remote sync result.

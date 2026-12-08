@@ -47,6 +47,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   final _urlCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   final List<CustomFieldDraft> _customFields = [];
+  final Set<String> _loadedCustomFieldKeys = {};
   final List<String> _tags = [];
   bool _isEdit = false;
   bool _showTitleError = false;
@@ -166,6 +167,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   void _loadCustomFields(KdbxEntry entry) {
     for (final e in entry.fields.entries) {
       if (AppConstants.isInternalField(e.key)) continue;
+      _loadedCustomFieldKeys.add(e.key);
       final field = CustomFieldDraft(
         originalKey: e.key,
         name: e.key,
@@ -533,15 +535,10 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
     entry.fields['URL'] = KdbxTextField.fromText(text: _urlCtrl.text);
     entry.fields['Notes'] = KdbxTextField.fromText(text: _notesCtrl.text);
 
-    // Save custom fields. TOTP internals (TimeOtp-*) are owned by TotpService
-    // and must survive this cleanup.
+    // Only remove fields this form loaded. Autofill can remember an app while
+    // the editor stays open, so newly added fields must survive this save.
     final currentKeys = _customFields.map((field) => field.name).toSet();
-    final keysToRemove = entry.fields.keys
-        .where(
-          (k) => !AppConstants.isInternalField(k) && !currentKeys.contains(k),
-        )
-        .toList();
-    for (final key in keysToRemove) {
+    for (final key in _loadedCustomFieldKeys.difference(currentKeys)) {
       entry.fields.remove(key);
     }
 

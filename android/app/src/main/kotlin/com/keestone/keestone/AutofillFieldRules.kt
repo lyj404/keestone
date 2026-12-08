@@ -49,22 +49,42 @@ internal fun <Field> selectLoginUsername(scope: List<Field>, role: (Field) -> Lo
     }
 }
 
-internal fun <Field> isFormlessLoginUsername(
-    focused: Field,
-    peers: List<Field>,
-    role: (Field) -> LoginField,
-    sameContainer: (Field, Field) -> Boolean,
-): Boolean {
-    val siblings = peers.filter { sameContainer(focused, it) }
-    return siblings.count { role(it) == LoginField.PASSWORD } == 1 &&
-        selectLoginUsername(siblings, role) == focused
-}
-
 internal fun isStandaloneNativeUsername(role: LoginField, web: Boolean, scopeSize: Int): Boolean =
     !web && role == LoginField.POSSIBLE_USERNAME && scopeSize == 1
 
-internal fun canOfferAutofill(standaloneNativeUsername: Boolean, userRequested: Boolean, hasMatches: Boolean): Boolean =
-    !standaloneNativeUsername || userRequested || hasMatches
+internal fun <Field, Node> selectFormlessLoginScope(
+    focused: Field,
+    fields: List<Field>,
+    role: (Field) -> LoginField,
+    webScope: (Field) -> AutofillWebScope<Node>,
+    parent: (Field) -> Node?,
+): List<Field> {
+    val scope = webScope(focused)
+    val container = parent(focused)
+    if (scope.document == null || scope.host == null || scope.scheme != "https" ||
+        scope.form != null || container == null
+    ) return listOf(focused)
+    val siblings = fields.filter {
+        val candidate = webScope(it)
+        candidate.document === scope.document && candidate.host == scope.host &&
+            candidate.scheme == scope.scheme && candidate.form == null && parent(it) === container
+    }
+    val usernames = siblings.filter {
+        role(it) == LoginField.USERNAME || role(it) == LoginField.LOGIN_IDENTIFIER ||
+            role(it) == LoginField.POSSIBLE_USERNAME
+    }
+    val username = usernames.singleOrNull() ?: return listOf(focused)
+    val password = siblings.singleOrNull { role(it) == LoginField.PASSWORD } ?: return listOf(focused)
+    if (selectLoginUsername(siblings, role) != username || (focused != username && focused != password)) {
+        return listOf(focused)
+    }
+    return listOf(username, password)
+}
+
+internal fun canOfferAutofill(
+    standaloneNativeUsername: Boolean, userRequested: Boolean, hasMatches: Boolean, snapshotAvailable: Boolean = true,
+): Boolean =
+    !standaloneNativeUsername || userRequested || hasMatches || !snapshotAvailable
 
 internal fun classifyLoginField(
     htmlTag: String?, attributes: Map<String, String>, hints: List<String>,

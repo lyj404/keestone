@@ -100,7 +100,7 @@ internal object AutofillTargetParser {
             val scope = when {
                 !focused.web -> nativeScope(focused, peers)
                 webScope.form != null -> peers
-                else -> listOf(focused)
+                else -> selectFormlessLoginScope(focused, peers, Field::role, Field::webScope) { it.parents.lastOrNull() }
             }
             val password = scope.filter { it.role == LoginField.PASSWORD }.singleOrNull()
             val usernameScope = if (focused.web) scope else scope.filter { field ->
@@ -108,11 +108,6 @@ internal object AutofillTargetParser {
                     (password != null && field.parents.lastOrNull() === password.parents.lastOrNull())
             }
             val username = selectLoginUsername(usernameScope, Field::role)
-            val formlessUsername = focused.role == LoginField.POSSIBLE_USERNAME && focused.web &&
-                webScope.form == null && isFormlessLoginUsername(focused, peers, Field::role) { first, second ->
-                    val parent = first.parents.lastOrNull()
-                    parent != null && parent === second.parents.lastOrNull()
-                }
             return when (focused.role) {
                 LoginField.USERNAME -> AutofillTarget(
                     packageName, domain, listOf(focused.id),
@@ -122,7 +117,7 @@ internal object AutofillTargetParser {
                     packageName, domain, listOfNotNull(username?.id.takeIf { !focused.web || password == focused }),
                     listOf(focused.id), AutofillFocus.PASSWORD,
                 )
-                LoginField.LOGIN_IDENTIFIER, LoginField.POSSIBLE_USERNAME -> if (username == focused || formlessUsername) {
+                LoginField.LOGIN_IDENTIFIER, LoginField.POSSIBLE_USERNAME -> if (username == focused) {
                     AutofillTarget(
                         packageName, domain, listOf(focused.id), listOfNotNull(password?.id), AutofillFocus.USERNAME,
                     )

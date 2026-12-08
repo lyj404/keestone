@@ -1752,6 +1752,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autofillChooseEntry => 'Choose a KeeStone entry';
 
   @override
+  String get autofillRememberApp => 'Remember this app';
+
+  @override
+  String get autofillRememberAppFailed =>
+      'Could not remember this app. Your account can still be filled this time.';
+
+  @override
+  String get autofillRememberAppSyncFailed =>
+      'This app was remembered on this device, but cloud sync failed. Retry sync in KeeStone.';
+
+  @override
   String get autofillUnlock => 'Unlock KeeStone';
 
   @override

@@ -79,7 +79,8 @@ class MainActivity : FlutterFragmentActivity() {
                     val selection = token?.let(AutofillUnlockRequests::selection)
                     result.success(token?.let {
                         mapOf("token" to it, "target" to selection?.targetLabel,
-                            "username" to selection?.username, "password" to selection?.password)
+                            "username" to selection?.username, "password" to selection?.password,
+                            "associationPackage" to selection?.associationPackage)
                     })
                 }
                 "completeVaultUnlock" -> {
