@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:keestone/core/widgets/entry_list_tile.dart';
 import 'package:keestone/features/database/data/database_service.dart';
 import 'package:keestone/features/database/providers/database_provider.dart';
 import 'package:keestone/features/explorer/providers/explorer_provider.dart';
@@ -127,6 +128,85 @@ void main() {
 
   for (final wide in [true, false]) {
     final layout = wide ? 'wide' : 'narrow';
+
+    testWidgets('$layout explorer can filter by tags beyond the viewport', (
+      tester,
+    ) async {
+      final longTag = 'A' * 200;
+      const lastTag = 'Z last tag';
+      service.db!.root.entries.first.tags = [
+        longTag,
+        for (var i = 0; i < 24; i++) 'Tag $i',
+        'Work',
+        lastTag,
+      ];
+      await openExplorer(tester, wide ? 1100 : 320);
+
+      final tile = find.ancestor(
+        of: find.text('Alpha'),
+        matching: find.byType(EntryListTile),
+      );
+      final tagLabels = find.text(longTag);
+      expect(tagLabels, findsNWidgets(2));
+      for (final label in tester.widgetList<Text>(tagLabels)) {
+        expect(label.maxLines, 1);
+        expect(label.overflow, TextOverflow.ellipsis);
+      }
+      expect(
+        tester
+            .getRect(tile)
+            .contains(
+              tester.getTopRight(
+                find.descendant(of: tile, matching: tagLabels),
+              ),
+            ),
+        isTrue,
+      );
+
+      final filter = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Filter by Tag',
+      );
+      expect(
+        tester.getCenter(filter).dx,
+        greaterThan(tester.getCenter(find.byTooltip('Sort by')).dx),
+      );
+      final dialog = find.byType(AlertDialog);
+      Finder option(String tag) =>
+          find.descendant(of: dialog, matching: find.text(tag));
+
+      await tap(tester, filter);
+      expect(option(longTag), findsOneWidget);
+      expect(tester.widget<Text>(option(longTag)).maxLines, isNull);
+      expect(option(lastTag), findsNothing);
+      await tester.scrollUntilVisible(
+        option(lastTag),
+        180,
+        scrollable: find.descendant(
+          of: dialog,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(option(lastTag));
+      await tester.pumpAndSettle();
+      await tap(tester, option(lastTag).hitTestable());
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Beta'), findsNothing);
+      expect(find.text('Gamma'), findsNothing);
+      expect(tester.widget<IconButton>(filter).isSelected, isTrue);
+
+      await tap(tester, filter);
+      await tap(tester, option('Cancel'));
+      expect(find.text('Gamma'), findsNothing);
+
+      await tap(tester, filter);
+      await tap(tester, option('All Tags'));
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Gamma'), findsOneWidget);
+      expect(tester.widget<IconButton>(filter).isSelected, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('$layout explorer toggles all filtered entries', (
       tester,
     ) async {

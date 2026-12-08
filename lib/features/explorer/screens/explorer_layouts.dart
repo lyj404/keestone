@@ -385,6 +385,8 @@ class _WideLayout extends ConsumerWidget {
                           sortOption: sortOption,
                           onSortChanged: onSortChanged,
                         ),
+                        if (!ref.watch(favoritesViewProvider))
+                          const _TagFilterButton(),
                         if (onAddEntry != null)
                           _ToolbarButton(
                             icon: Icons.add_rounded,

@@ -449,21 +449,34 @@ class _EntryListTileState extends State<EntryListTile> {
                                 runSpacing: 2,
                                 children: [
                                   for (final tag in widget.entry.tags!)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.primaryContainer
-                                            .withValues(alpha: 0.5),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        tag,
-                                        style: textTheme.labelSmall?.copyWith(
-                                          fontSize: 10,
-                                          color: colorScheme.onPrimaryContainer,
+                                    Tooltip(
+                                      message: tag,
+                                      excludeFromSemantics: true,
+                                      triggerMode: TooltipTriggerMode.manual,
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 160,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colorScheme.primaryContainer
+                                              .withValues(alpha: 0.5),
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          tag,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.labelSmall?.copyWith(
+                                            fontSize: 10,
+                                            color:
+                                                colorScheme.onPrimaryContainer,
+                                          ),
                                         ),
                                       ),
                                     ),

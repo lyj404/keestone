@@ -1,5 +1,71 @@
 part of 'explorer_screen.dart';
 
+class _TagFilterButton extends ConsumerWidget {
+  const _TagFilterButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final allTags = ref.watch(allTagsProvider);
+    final selectedTag = ref.watch(selectedTagProvider);
+    if (allTags.isEmpty && selectedTag == null) return const SizedBox.shrink();
+
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return IconButton(
+      tooltip: l10n.filterByTag,
+      isSelected: selectedTag != null,
+      icon: Icon(
+        Icons.label_outline_rounded,
+        size: 20,
+        color: colorScheme.onSurfaceVariant,
+      ),
+      selectedIcon: Icon(
+        Icons.label_rounded,
+        size: 20,
+        color: colorScheme.primary,
+      ),
+      onPressed: () async {
+        final choices = <String?>[null, ...allTags];
+        final index = await showDialog<int>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(l10n.filterByTag),
+            contentPadding: const EdgeInsets.only(top: 12),
+            content: SizedBox(
+              width: 360,
+              height: 320,
+              child: ListView.builder(
+                itemCount: choices.length,
+                itemBuilder: (_, index) {
+                  final tag = choices[index];
+                  final selected = selectedTag == tag;
+                  return ListTile(
+                    title: Text(tag ?? l10n.allTags),
+                    selected: selected,
+                    trailing: selected ? const Icon(Icons.check_rounded) : null,
+                    onTap: () => Navigator.pop(dialogContext, index),
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(l10n.cancel),
+              ),
+            ],
+          ),
+        );
+        if (index == null || !context.mounted) return;
+        final tag = choices[index];
+        final filter = ref.read(selectedTagProvider.notifier);
+        filter.state = filter.state == tag ? null : tag;
+      },
+    );
+  }
+}
+
 class _TagFilterBar extends ConsumerWidget {
   const _TagFilterBar();
 
@@ -76,20 +142,30 @@ class _TagChip extends StatelessWidget {
             ? colorScheme.primaryContainer
             : colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected
-                      ? colorScheme.onPrimaryContainer
-                      : colorScheme.onSurfaceVariant,
+        child: Tooltip(
+          message: label,
+          excludeFromSemantics: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected
+                          ? colorScheme.onPrimaryContainer
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
             ),

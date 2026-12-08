@@ -287,6 +287,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
         ],
       );
     }
+    final compactActions = MediaQuery.sizeOf(context).width < 400;
     return AppBar(
       leading: widget.onPop != null
           ? IconButton(
@@ -296,7 +297,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           : null,
       title: Text(widget.breadcrumbs.last, overflow: TextOverflow.ellipsis),
       actions: [
-        if (widget.onToggleFavoritesView != null)
+        if (!compactActions && widget.onToggleFavoritesView != null)
           IconButton(
             icon: Icon(
               _showFavoritesView
@@ -310,7 +311,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
             tooltip: l10n.favorites,
             onPressed: widget.onToggleFavoritesView,
           ),
-        if (widget.isOpenedFromCloud)
+        if (!compactActions && widget.isOpenedFromCloud)
           IconButton(
             icon: const Icon(Icons.sync_rounded, size: 20),
             tooltip: l10n.syncFromCloud,
@@ -320,6 +321,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           sortOption: widget.sortOption,
           onSortChanged: widget.onSortChanged,
         ),
+        if (!_showFavoritesView) const _TagFilterButton(),
         IconButton(
           icon: const Icon(Icons.search_rounded, size: 20),
           tooltip: l10n.search,
@@ -349,6 +351,8 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           tooltip: l10n.more,
           onSelected: (v) {
             switch (v) {
+              case 'favorites':
+                widget.onToggleFavoritesView?.call();
               case 'sync_up':
                 _syncToCloud(context);
               case 'sync_down':
@@ -358,6 +362,21 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
             }
           },
           itemBuilder: (_) => [
+            if (compactActions && widget.onToggleFavoritesView != null)
+              PopupMenuItem(
+                value: 'favorites',
+                child: ListTile(
+                  leading: Icon(
+                    _showFavoritesView
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                  ),
+                  title: Text(l10n.favorites),
+                  selected: _showFavoritesView,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
             if (widget.canSyncToCloud)
               PopupMenuItem(
                 value: 'sync_up',
