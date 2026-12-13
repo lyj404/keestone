@@ -18,6 +18,7 @@ import 'core/providers/theme_provider.dart';
 import 'core/utils/clipboard_utils.dart';
 import 'core/utils/logger.dart';
 import 'core/utils/window_title_bar.dart';
+import 'features/browser_integration/browser_integration_provider.dart';
 import 'features/database/providers/database_provider.dart';
 import 'features/explorer/providers/explorer_provider.dart';
 import 'features/sync/providers/sync_provider.dart';
@@ -43,6 +44,9 @@ class _KeeStoneAppState extends ConsumerState<KeeStoneApp>
     // Initialize notifications on first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       NotificationService().init();
+      if (mounted && Platform.isLinux) {
+        unawaited(ref.read(browserIntegrationProvider.notifier).initialize());
+      }
     });
   }
 

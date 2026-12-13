@@ -99,6 +99,8 @@ stay on the device. Network failures are reported separately from a clean result
 
 ## Autofill and AutoType
 
+On Linux, the KeeStone extension for Chrome and Chromium can fill matching website logins, copy TOTP codes, and generate passwords. See the [browser extension setup guide](browser-extension/README.md) for developer-mode installation and pairing.
+
 On Android, enable **Autofill** in KeeStone's settings and select KeeStone as
 the system autofill service. Unlock the database, then select a suggested entry
 in a supported app or browser. Store a full URL such as

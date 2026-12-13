@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extensionName__",
+  "description": "__MSG_extensionDescription__",
+  "version": "0.1.0",
+  "minimum_chrome_version": "106",
+  "default_locale": "en",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzVgWmGvsPk9+fqQMqqYLLyF2DnZYqKofev8tRRQV56Sg6BTL/mxzEqlGipmk3GgPa5UlJjsS5Ap4CnAA4oTqG6pz8W6sYw9OqDwx6A2/1girmzP59x+OSX0uipCBrtyiLhKtxdEilCBS/bIpRwNaAtmGp98R6pfj1l4Q9N/1QLtbzsq20N1MqmszZSv6/C6boeM1nw1cYH1z3lnb7M7ggc1O0yaNsVYfhIdHTa3ErjVDRvUDk0CZtsSk2J7HCmzRr+wWM2h81fmlcWISdVvyAeSKWqQP+wilT0eVBhZZ94zjhRImhKFlb0LoeCMbqJUBxwf/XimxxDPh/jkpUvcDGQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": ["activeTab", "scripting", "nativeMessaging", "storage", "clipboardWrite"],
+  "background": { "service_worker": "js/background.js", "type": "module" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

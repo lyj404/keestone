@@ -1,0 +1,133 @@
+{
+  "extensionName": {
+    "message": "KeeStone"
+  },
+  "extensionDescription": {
+    "message": "使用 KeeStone 桌面密码库填充网站登录信息。"
+  },
+  "refresh": {
+    "message": "刷新"
+  },
+  "connecting": {
+    "message": "正在连接 KeeStone…"
+  },
+  "pairingCode": {
+    "message": "配对码"
+  },
+  "pair": {
+    "message": "配对"
+  },
+  "generator": {
+    "message": "密码生成器"
+  },
+  "length": {
+    "message": "长度"
+  },
+  "uppercase": {
+    "message": "大写字母"
+  },
+  "lowercase": {
+    "message": "小写字母"
+  },
+  "digits": {
+    "message": "数字"
+  },
+  "symbols": {
+    "message": "符号"
+  },
+  "generateAndCopy": {
+    "message": "生成并复制"
+  },
+  "fill": {
+    "message": "填充"
+  },
+  "copyTotp": {
+    "message": "复制验证码"
+  },
+  "untitledEntry": {
+    "message": "未命名账号"
+  },
+  "noMatches": {
+    "message": "没有与此网站匹配的登录条目。"
+  },
+  "truncated": {
+    "message": "显示前 50 个匹配的登录条目。"
+  },
+  "filled": {
+    "message": "已填充登录信息。"
+  },
+  "copied": {
+    "message": "已复制到剪贴板。"
+  },
+  "totpCopied": {
+    "message": "已复制验证码，$seconds$ 秒后失效。",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "totpExpired": {
+    "message": "验证码已失效，请重新复制。"
+  },
+  "hostMissing": {
+    "message": "请安装 KeeStone 浏览器连接程序，然后刷新。"
+  },
+  "desktopUnavailable": {
+    "message": "请启动 KeeStone 桌面应用，然后刷新。"
+  },
+  "disabled": {
+    "message": "请在 KeeStone 设置中启用浏览器集成。"
+  },
+  "unpaired": {
+    "message": "请在 KeeStone 设置中创建配对码并粘贴到这里。"
+  },
+  "locked": {
+    "message": "请在 KeeStone 中解锁密码库，然后刷新。"
+  },
+  "unsupportedSite": {
+    "message": "请打开 HTTPS 网站以查找匹配的登录条目。"
+  },
+  "pageChanged": {
+    "message": "页面已变化，请在登录页面重新打开扩展。"
+  },
+  "ambiguousForm": {
+    "message": "无法识别唯一的登录表单。"
+  },
+  "unsafeForm": {
+    "message": "该表单须通过 POST 提交到当前网站，才能填充。"
+  },
+  "invalidPairingCode": {
+    "message": "配对码无效或已过期，请在 KeeStone 中重新创建。"
+  },
+  "pairingLimit": {
+    "message": "已达到配对数量上限，请在 KeeStone 中撤销已有配对后再试。"
+  },
+  "invalidGeneratorOptions": {
+    "message": "请选择至少一种字符类型，长度为 8 至 128。"
+  },
+  "staleSession": {
+    "message": "当前密码库已切换，请重新选择账号。"
+  },
+  "entryUnavailable": {
+    "message": "所选登录条目已不可用。"
+  },
+  "transportError": {
+    "message": "无法连接 KeeStone，请检查连接后刷新。"
+  },
+  "busy": {
+    "message": "KeeStone 正在更新浏览器集成设置，请重试。"
+  },
+  "unsupportedVersion": {
+    "message": "请同时更新 KeeStone 桌面应用和浏览器扩展。"
+  },
+  "responseTooLarge": {
+    "message": "所选登录条目超出了浏览器连接的大小限制。"
+  },
+  "internalError": {
+    "message": "KeeStone 无法完成请求，请重试。"
+  },
+  "actionFailed": {
+    "message": "无法完成浏览器操作，请重试。"
+  }
+}

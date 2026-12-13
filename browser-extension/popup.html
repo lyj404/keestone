@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="js/popup.js"></script>
+</head>
+<body>
+  <header>
+    <img src="icons/32.png" width="32" height="32" alt="">
+    <h1>KeeStone</h1>
+    <button id="refresh" type="button" data-message="refresh"></button>
+  </header>
+  <main>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="pair" hidden>
+      <label for="pair-code" data-message="pairingCode"></label>
+      <div class="row">
+        <input id="pair-code" type="password" required maxlength="43" autocomplete="off" spellcheck="false">
+        <button type="submit" class="primary" data-message="pair"></button>
+      </div>
+    </form>
+    <section id="logins" hidden aria-labelledby="site">
+      <h2 id="site"></h2>
+      <ul id="accounts"></ul>
+    </section>
+    <details id="generator" hidden>
+      <summary data-message="generator"></summary>
+      <form id="generate">
+        <label class="row" for="length">
+          <span data-message="length"></span>
+          <input type="number" id="length" min="8" max="128" value="20" required>
+        </label>
+        <div class="options">
+          <label><input type="checkbox" id="uppercase" checked><span data-message="uppercase"></span></label>
+          <label><input type="checkbox" id="lowercase" checked><span data-message="lowercase"></span></label>
+          <label><input type="checkbox" id="digits" checked><span data-message="digits"></span></label>
+          <label><input type="checkbox" id="symbols" checked><span data-message="symbols"></span></label>
+        </div>
+        <button type="submit" class="primary" data-message="generateAndCopy"></button>
+      </form>
+    </details>
+    <p id="feedback" role="status" aria-live="polite" hidden></p>
+  </main>
+</body>
+</html>

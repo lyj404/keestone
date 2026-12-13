@@ -625,5 +625,22 @@
   "gitTokenHelper": "Personal access token with gist/snippet write permission",
   "gitProvider": "Git Provider",
   "gitRepoNotFound": "Repository not found — check the URL and token permissions",
-  "pleaseConfigureSync": "Please configure WebDAV or Git sync in settings first"
+  "pleaseConfigureSync": "Please configure WebDAV or Git sync in settings first",
+  "browserIntegrationTitle": "Browser integration",
+  "browserIntegrationDescription": "Connect Chrome or Chromium to this KeeStone app.",
+  "browserIntegrationUnavailable": "The local browser connection is unavailable.",
+  "browserIntegrationPair": "Create pairing code",
+  "browserIntegrationPairInstructions": "Paste this code into the KeeStone browser extension within two minutes.",
+  "browserIntegrationCopyCode": "Copy code",
+  "browserIntegrationPairings": "Paired browser profiles: {count}",
+  "browserIntegrationUnlockToPair": "Unlock a vault to pair a browser.",
+  "browserIntegrationRevoke": "Revoke all pairings",
+  "browserIntegrationSaveFailed": "Could not save browser integration settings. Try again.",
+  "@browserIntegrationPairings": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

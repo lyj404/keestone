@@ -1,0 +1,14 @@
+{
+  "name": "keestone-browser-extension",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node scripts/assemble.mjs",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.1.30",
+    "typescript": "5.9.3"
+  }
+}

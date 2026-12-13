@@ -3480,6 +3480,66 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请先在设置中配置 WebDAV 或 Git 同步'**
   String get pleaseConfigureSync;
+
+  /// No description provided for @browserIntegrationTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'浏览器集成'**
+  String get browserIntegrationTitle;
+
+  /// No description provided for @browserIntegrationDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许 Chrome 或 Chromium 连接此 KeeStone 桌面应用。'**
+  String get browserIntegrationDescription;
+
+  /// No description provided for @browserIntegrationUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地浏览器连接不可用。'**
+  String get browserIntegrationUnavailable;
+
+  /// No description provided for @browserIntegrationPair.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建配对码'**
+  String get browserIntegrationPair;
+
+  /// No description provided for @browserIntegrationPairInstructions.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在两分钟内将此配对码粘贴到 KeeStone 浏览器扩展。'**
+  String get browserIntegrationPairInstructions;
+
+  /// No description provided for @browserIntegrationCopyCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制配对码'**
+  String get browserIntegrationCopyCode;
+
+  /// No description provided for @browserIntegrationPairings.
+  ///
+  /// In zh, this message translates to:
+  /// **'已配对的浏览器配置文件：{count}'**
+  String browserIntegrationPairings(int count);
+
+  /// No description provided for @browserIntegrationUnlockToPair.
+  ///
+  /// In zh, this message translates to:
+  /// **'解锁密码库后即可配对浏览器。'**
+  String get browserIntegrationUnlockToPair;
+
+  /// No description provided for @browserIntegrationRevoke.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销所有配对'**
+  String get browserIntegrationRevoke;
+
+  /// No description provided for @browserIntegrationSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法保存浏览器集成设置，请重试。'**
+  String get browserIntegrationSaveFailed;
 }
 
 class _AppLocalizationsDelegate

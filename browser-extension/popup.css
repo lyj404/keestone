@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.45 system-ui, sans-serif;
+  --surface: #f7f9f8;
+  --panel: #ffffff;
+  --border: #dbe5e0;
+  --text: #17251f;
+  --muted: #466057;
+  --accent: #066c50;
+  --on-accent: #ffffff;
+  background: var(--surface);
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #151b19;
+    --panel: #1d2723;
+    --border: #374942;
+    --text: #ebf4ee;
+    --muted: #b2c8bd;
+    --accent: #88e6bf;
+    --on-accent: #142e22;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-width: 340px; max-width: 390px; }
+header, main { padding: 14px 16px; }
+header { display: flex; align-items: center; gap: 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
+h1 { font-size: 17px; margin: 0; flex: 1; }
+h2 { font-size: 14px; margin-block: 0 8px; overflow-wrap: anywhere; }
+p { margin: 0 0 12px; color: var(--muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button, input { font: inherit; color: inherit; }
+button, input:not([type=checkbox]) { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px; }
+button { cursor: pointer; white-space: nowrap; }
+button:disabled { opacity: .6; cursor: default; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#pair-code { flex: 1; min-width: 0; }
+#pair label { display: block; margin-bottom: 6px; }
+#accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 290px; overflow: auto; }
+#accounts li { padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.account-label { min-width: 0; flex: 1; }
+.account-label strong, .account-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-label small { color: var(--muted); }
+details { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+summary { cursor: pointer; font-weight: 600; }
+#generate { display: grid; gap: 10px; margin-top: 8px; }
+#length { width: 72px; }
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.options label { display: flex; align-items: center; gap: 6px; }
+.options input { accent-color: var(--accent); }
+#feedback { margin: 10px 0 0; overflow-wrap: anywhere; }

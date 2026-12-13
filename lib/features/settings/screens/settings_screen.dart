@@ -25,6 +25,7 @@ import '../../../core/services/log_export_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../autofill/providers/autofill_provider.dart';
 import '../../autofill/services/autofill_control.dart';
+import '../../browser_integration/browser_integration_card.dart';
 import '../../database/providers/database_provider.dart';
 import '../../autotype/providers/autotype_provider.dart';
 import '../../autotype/services/autotype_native.dart';
@@ -278,6 +279,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _autofillCard(brightness, l10n, ref),
       if (Platform.isWindows || Platform.isMacOS || Platform.isLinux)
         _autotypeCard(brightness, l10n, ref),
+      if (Platform.isLinux)
+        _SectionCard(
+          brightness: brightness,
+          child: const BrowserIntegrationCard(),
+        ),
       if (!Platform.isIOS) _logExportCard(brightness, l10n),
       if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
         _closeBehaviorCard(brightness, l10n, ref),

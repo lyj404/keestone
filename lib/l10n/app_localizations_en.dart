@@ -1848,4 +1848,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pleaseConfigureSync =>
       'Please configure WebDAV or Git sync in settings first';
+
+  @override
+  String get browserIntegrationTitle => 'Browser integration';
+
+  @override
+  String get browserIntegrationDescription =>
+      'Connect Chrome or Chromium to this KeeStone app.';
+
+  @override
+  String get browserIntegrationUnavailable =>
+      'The local browser connection is unavailable.';
+
+  @override
+  String get browserIntegrationPair => 'Create pairing code';
+
+  @override
+  String get browserIntegrationPairInstructions =>
+      'Paste this code into the KeeStone browser extension within two minutes.';
+
+  @override
+  String get browserIntegrationCopyCode => 'Copy code';
+
+  @override
+  String browserIntegrationPairings(int count) {
+    return 'Paired browser profiles: $count';
+  }
+
+  @override
+  String get browserIntegrationUnlockToPair =>
+      'Unlock a vault to pair a browser.';
+
+  @override
+  String get browserIntegrationRevoke => 'Revoke all pairings';
+
+  @override
+  String get browserIntegrationSaveFailed =>
+      'Could not save browser integration settings. Try again.';
 }

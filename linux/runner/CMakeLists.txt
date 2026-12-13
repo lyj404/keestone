@@ -12,6 +12,7 @@ add_executable(${BINARY_NAME}
   "legacy_keyring_migration.cc"
   "secure_storage_channel.cc"
   "autotype_channel.cc"
+  "browser_integration_channel.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

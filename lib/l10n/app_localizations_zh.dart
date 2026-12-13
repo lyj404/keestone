@@ -1787,4 +1787,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pleaseConfigureSync => '请先在设置中配置 WebDAV 或 Git 同步';
+
+  @override
+  String get browserIntegrationTitle => '浏览器集成';
+
+  @override
+  String get browserIntegrationDescription =>
+      '允许 Chrome 或 Chromium 连接此 KeeStone 桌面应用。';
+
+  @override
+  String get browserIntegrationUnavailable => '本地浏览器连接不可用。';
+
+  @override
+  String get browserIntegrationPair => '创建配对码';
+
+  @override
+  String get browserIntegrationPairInstructions =>
+      '请在两分钟内将此配对码粘贴到 KeeStone 浏览器扩展。';
+
+  @override
+  String get browserIntegrationCopyCode => '复制配对码';
+
+  @override
+  String browserIntegrationPairings(int count) {
+    return '已配对的浏览器配置文件：$count';
+  }
+
+  @override
+  String get browserIntegrationUnlockToPair => '解锁密码库后即可配对浏览器。';
+
+  @override
+  String get browserIntegrationRevoke => '撤销所有配对';
+
+  @override
+  String get browserIntegrationSaveFailed => '无法保存浏览器集成设置，请重试。';
 }

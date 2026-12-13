@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "autotype_channel.h"
+#include "browser_integration_channel.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "legacy_keyring_migration.h"
 #include "secure_storage_channel.h"
@@ -90,6 +91,8 @@ static void my_application_activate(GApplication* application) {
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   register_autotype_channel(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), window);
+  register_browser_integration_channel(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 

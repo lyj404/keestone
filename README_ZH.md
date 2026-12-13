@@ -95,6 +95,8 @@ flutter run -d windows    # 或 linux / macos / android
 
 ## 自动填充与 AutoType
 
+Linux 上的 Chrome 和 Chromium 可通过 KeeStone 扩展匹配并填充网站账号、复制 TOTP 验证码和生成密码。开发者模式安装和配对步骤见[浏览器扩展使用说明](browser-extension/README.md)。
+
 在 Android 上，先在 KeeStone 设置中启用「自动填充」，再将 KeeStone 选为系统
 自动填充服务。解锁数据库后，在支持的应用或浏览器中选择提示的条目。条目的 URL
 字段请填写完整地址，例如 `https://example.com/login`；Android 应用包名可写为

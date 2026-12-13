@@ -1,0 +1,133 @@
+{
+  "extensionName": {
+    "message": "KeeStone"
+  },
+  "extensionDescription": {
+    "message": "Fill website logins from your KeeStone desktop vault."
+  },
+  "refresh": {
+    "message": "Refresh"
+  },
+  "connecting": {
+    "message": "Connecting to KeeStone…"
+  },
+  "pairingCode": {
+    "message": "Pairing code"
+  },
+  "pair": {
+    "message": "Pair"
+  },
+  "generator": {
+    "message": "Password generator"
+  },
+  "length": {
+    "message": "Length"
+  },
+  "uppercase": {
+    "message": "Uppercase"
+  },
+  "lowercase": {
+    "message": "Lowercase"
+  },
+  "digits": {
+    "message": "Numbers"
+  },
+  "symbols": {
+    "message": "Symbols"
+  },
+  "generateAndCopy": {
+    "message": "Generate and copy"
+  },
+  "fill": {
+    "message": "Fill"
+  },
+  "copyTotp": {
+    "message": "Copy code"
+  },
+  "untitledEntry": {
+    "message": "Untitled login"
+  },
+  "noMatches": {
+    "message": "No saved logins match this site."
+  },
+  "truncated": {
+    "message": "Showing the first 50 matching logins."
+  },
+  "filled": {
+    "message": "Login filled."
+  },
+  "copied": {
+    "message": "Copied to clipboard."
+  },
+  "totpCopied": {
+    "message": "Code copied. Expires in $seconds$ s.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "totpExpired": {
+    "message": "Code expired. Copy a new one."
+  },
+  "hostMissing": {
+    "message": "Install the KeeStone browser host, then refresh."
+  },
+  "desktopUnavailable": {
+    "message": "Start the KeeStone desktop app, then refresh."
+  },
+  "disabled": {
+    "message": "Enable Browser integration in KeeStone settings."
+  },
+  "unpaired": {
+    "message": "Create a pairing code in KeeStone settings and paste it here."
+  },
+  "locked": {
+    "message": "Unlock your vault in KeeStone, then refresh."
+  },
+  "unsupportedSite": {
+    "message": "Open an HTTPS website to find matching logins."
+  },
+  "pageChanged": {
+    "message": "The page changed. Reopen the extension on the login page."
+  },
+  "ambiguousForm": {
+    "message": "A single login form could not be identified."
+  },
+  "unsafeForm": {
+    "message": "This form cannot be filled. It must submit by POST to this site."
+  },
+  "invalidPairingCode": {
+    "message": "This pairing code is invalid or expired. Create a new one in KeeStone."
+  },
+  "pairingLimit": {
+    "message": "The pairing limit was reached. Revoke pairings in KeeStone before pairing again."
+  },
+  "invalidGeneratorOptions": {
+    "message": "Choose at least one character type and a length from 8 to 128."
+  },
+  "staleSession": {
+    "message": "The active vault changed. Choose the account again."
+  },
+  "entryUnavailable": {
+    "message": "The selected login is no longer available."
+  },
+  "transportError": {
+    "message": "Could not reach KeeStone. Check the connection and refresh."
+  },
+  "busy": {
+    "message": "KeeStone is updating browser settings. Try again."
+  },
+  "unsupportedVersion": {
+    "message": "Update the KeeStone desktop app and extension together."
+  },
+  "responseTooLarge": {
+    "message": "The selected login is too large for the browser connection."
+  },
+  "internalError": {
+    "message": "KeeStone could not complete the request. Try again."
+  },
+  "actionFailed": {
+    "message": "Could not complete the browser action. Try again."
+  }
+}
