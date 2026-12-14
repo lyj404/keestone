@@ -37,6 +37,8 @@ Download version 1.0.0 for your platform:
 | ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple%20Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-x64.zip) |
 | ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white) | [![arm64--v8a](https://img.shields.io/badge/arm64--v8a-3DDC84?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-arm64-v8a.apk) [![armeabi--v7a](https://img.shields.io/badge/armeabi--v7a-0F9D58?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-armeabi-v7a.apk) [![x86__64](https://img.shields.io/badge/x86__64-4A90D9?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-x86_64.apk) |
 
+**Browser extension for Chrome and Chromium** · [Download v0.1.0 ZIP](https://github.com/lyj404/keestone-browser-extension/releases/download/v0.1.0/KeeStone-Browser-Extension-v0.1.0.zip) · [Setup instructions](#browser-extension)
+
 macOS builds are provided for Apple Silicon (arm64) and Intel (x64). The author
 does not own an Apple device, so macOS builds have limited device testing and
 may contain bugs. Bug reports and feedback are welcome via [GitHub Issues](https://github.com/lyj404/keestone/issues).
@@ -97,9 +99,17 @@ Passwords service after confirmation. It uses k-anonymity: only the first five
 characters of each password's SHA-1 hash are sent; the full hash and password
 stay on the device. Network failures are reported separately from a clean result.
 
-## Autofill and AutoType
+## Browser Extension
 
-On Linux, the KeeStone extension for Chrome and Chromium can fill matching website logins, copy TOTP codes, and generate passwords. See the [browser extension setup guide](browser-extension/README.md) for developer-mode installation and pairing.
+The KeeStone extension for Chrome and Chromium connects to a compatible KeeStone desktop app on Windows, Linux, and macOS. It autofills matching website logins, copies TOTP codes, and generates passwords.
+
+1. Download the ZIP from the [latest extension release](https://github.com/lyj404/keestone-browser-extension/releases/latest) and extract it. Open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to select the extracted directory containing `manifest.json`.
+2. [Register the native host](native/keestone-browser-host/README.md), then enable **Browser integration** in KeeStone under **Settings → General** and pair the extension with a code.
+3. In the extension popup, turn on **Autofill for saved sites**. The extension fills empty login fields when the vault is unlocked and a single saved account matches. You submit the form when ready.
+
+See the [browser extension repository](https://github.com/lyj404/keestone-browser-extension) for more details.
+
+## Autofill and AutoType
 
 On Android, enable **Autofill** in KeeStone's settings and select KeeStone as
 the system autofill service. Unlock the database, then select a suggested entry

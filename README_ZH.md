@@ -36,6 +36,8 @@
 | ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple%20Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-x64.zip) |
 | ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white) | [![arm64--v8a](https://img.shields.io/badge/arm64--v8a-3DDC84?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-arm64-v8a.apk) [![armeabi--v7a](https://img.shields.io/badge/armeabi--v7a-0F9D58?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-armeabi-v7a.apk) [![x86__64](https://img.shields.io/badge/x86__64-4A90D9?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-x86_64.apk) |
 
+**Chrome / Chromium 浏览器扩展** · [下载 v0.1.0 ZIP](https://github.com/lyj404/keestone-browser-extension/releases/download/v0.1.0/KeeStone-Browser-Extension-v0.1.0.zip) · [安装与配对](#浏览器扩展)
+
 macOS 提供 Apple Silicon（arm64）和 Intel（x64）版本。作者本人没有 Apple
 设备，macOS 版本缺少真实设备测试，因此可能存在问题。欢迎通过
 [GitHub Issues](https://github.com/lyj404/keestone/issues) 反馈 bug 和使用问题。
@@ -93,9 +95,17 @@ flutter run -d windows    # 或 linux / macos / android
 服务。查询采用 k-匿名方式：仅发送密码 SHA-1 哈希的前 5 位，完整哈希和明文密码
 保留在本机。网络失败会单独提示，不会视为未发现泄露。
 
-## 自动填充与 AutoType
+## 浏览器扩展
 
-Linux 上的 Chrome 和 Chromium 可通过 KeeStone 扩展匹配并填充网站账号、复制 TOTP 验证码和生成密码。开发者模式安装和配对步骤见[浏览器扩展使用说明](browser-extension/README.md)。
+KeeStone 浏览器扩展支持 Windows、Linux 和 macOS 上的 Chrome 和 Chromium，需要与支持浏览器集成的 KeeStone 桌面端配合使用。扩展可自动填充匹配的网站账号、复制 TOTP 验证码和生成密码。
+
+1. 到[扩展最新发布页](https://github.com/lyj404/keestone-browser-extension/releases/latest)下载 ZIP 并解压。打开 `chrome://extensions`，启用「开发者模式」，选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的目录。
+2. 按[原生宿主安装说明](native/keestone-browser-host/README.md)注册宿主，再到 KeeStone 的「设置 → 通用」开启「浏览器集成」，使用配对码连接扩展。
+3. 在扩展弹窗开启「为已保存的网站自动填充」。密码库已解锁、且只有一个匹配账号时，扩展会填入空白的登录字段，登录由你提交。
+
+更多使用说明见[浏览器扩展仓库](https://github.com/lyj404/keestone-browser-extension)。
+
+## 自动填充与 AutoType
 
 在 Android 上，先在 KeeStone 设置中启用「自动填充」，再将 KeeStone 选为系统
 自动填充服务。解锁数据库后，在支持的应用或浏览器中选择提示的条目。条目的 URL

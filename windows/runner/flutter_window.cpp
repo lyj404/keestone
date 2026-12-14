@@ -2,16 +2,43 @@
 
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <shlobj.h>
 
+#include <filesystem>
 #include <optional>
 #include <variant>
 
 #include "autotype_window.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+
+namespace {
+
+std::string PrepareBrowserEndpoint() {
+  PWSTR app_data = nullptr;
+  if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &app_data))) {
+    return {};
+  }
+  const auto directory = std::filesystem::path(app_data) / L"KeeStoneBrowser";
+  CoTaskMemFree(app_data);
+  if (!CreateDirectoryW(directory.c_str(), nullptr) &&
+      GetLastError() != ERROR_ALREADY_EXISTS) {
+    return {};
+  }
+  const DWORD attributes = GetFileAttributesW(directory.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES ||
+      !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+      (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+    return {};
+  }
+  return Utf8FromUtf16((directory / L"endpoint-v1").c_str());
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -81,12 +108,31 @@ bool FlutterWindow::OnCreate() {
 
   // AutoType registers the saved shortcut through this method channel.
   AutoTypeWindow::Initialize(flutter_controller_->engine()->messenger());
+  browser_integration_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "keestone/browser_integration",
+          &flutter::StandardMethodCodec::GetInstance());
+  browser_integration_channel_->SetMethodCallHandler(
+      [](const auto& call, auto result) {
+        if (call.method_name() != "prepareEndpoint") {
+          result->NotImplemented();
+          return;
+        }
+        const auto path = PrepareBrowserEndpoint();
+        if (path.empty()) {
+          result->Error("endpoint_unavailable");
+          return;
+        }
+        result->Success(flutter::EncodableValue(path));
+      });
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
   AutoTypeWindow::Shutdown();
+  browser_integration_channel_.reset();
   window_theme_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

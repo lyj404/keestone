@@ -101,6 +101,9 @@ app.*.map.json
 /assets/native/
 /android/app/src/main/jniLibs/
 
+# Independent browser extension checkout
+/keestone-browser-extension/
+
 # Coverage
 coverage/
 

@@ -44,7 +44,8 @@ class _KeeStoneAppState extends ConsumerState<KeeStoneApp>
     // Initialize notifications on first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       NotificationService().init();
-      if (mounted && Platform.isLinux) {
+      if (mounted &&
+          (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
         unawaited(ref.read(browserIntegrationProvider.notifier).initialize());
       }
     });

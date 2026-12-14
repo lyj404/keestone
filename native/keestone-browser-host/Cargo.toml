@@ -3,3 +3,6 @@ name = "keestone-browser-host"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+ring = "0.17.14"

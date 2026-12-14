@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -57,7 +59,23 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final temp = await Directory.systemTemp.createTemp('keestone_browser_');
       addTearDown(() => temp.delete(recursive: true));
-      final path = '${temp.path}/host.sock';
+      final encrypted = Platform.isWindows || Platform.isMacOS;
+      final (
+        parentVariable,
+        endpointDirectory,
+        endpointName,
+      ) = switch (Platform.operatingSystem) {
+        'windows' => ('LOCALAPPDATA', 'KeeStoneBrowser', 'endpoint-v1'),
+        'macos' => ('HOME', '.keestone-browser', 'endpoint-v1'),
+        _ => ('XDG_RUNTIME_DIR', 'keestone-browser', 'browser-v1.sock'),
+      };
+      final directory = await Directory('${temp.path}/$endpointDirectory')
+          .create();
+      final path = '${directory.path}/$endpointName';
+      final nativeHost = Platform.environment['KEESTONE_TEST_BROWSER_HOST'];
+      final extensionId = File('native/keestone-browser-host/extension-id.txt')
+          .readAsStringSync()
+          .trim();
       const channel = MethodChannel('keestone/browser_integration');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -96,41 +114,24 @@ void main() {
         String method, [
         Map<String, Object?> fields = const {},
       ]) async {
-        final socket = await Socket.connect(
-          InternetAddress(path, type: InternetAddressType.unix),
-          0,
+        final body = utf8.encode(
+          jsonEncode({
+            'version': 1,
+            'method': method,
+            'token': token,
+            ...fields,
+          }),
         );
-        try {
-          final body = utf8.encode(
-            jsonEncode({
-              'version': 1,
-              'method': method,
-              'token': token,
-              ...fields,
-            }),
-          );
-          final header = ByteData(4)..setUint32(0, body.length, Endian.little);
-          socket.add(header.buffer.asUint8List());
-          socket.add(body);
-          final answer = BytesBuilder();
-          await for (final chunk in socket.timeout(
-            const Duration(seconds: 3),
-          )) {
-            answer.add(chunk);
-          }
-          final bytes = answer.takeBytes();
-          expect(
-            ByteData.sublistView(bytes).getUint32(0, Endian.little),
-            bytes.length - 4,
-          );
-          return jsonDecode(utf8.decode(bytes.sublist(4)))
-              as Map<String, dynamic>;
-        } finally {
-          socket.destroy();
-        }
+        final answer = nativeHost == null
+            ? await _sendSocket(path, body, encrypted: encrypted)
+            : await _sendHost(nativeHost, extensionId, {
+                parentVariable: temp.path,
+              }, body);
+        return jsonDecode(utf8.decode(answer)) as Map<String, dynamic>;
       }
 
       final integration = container.read(browserIntegrationProvider.notifier);
+      addTearDown(integration.close);
       await integration.initialize();
       expect(await send('status'), {'error': 'disabled'});
       await integration.setEnabled(true);
@@ -190,6 +191,106 @@ void main() {
       await integration.revokePairings();
       expect(await send('status'), {'error': 'unpaired'});
     },
-    skip: !Platform.isLinux,
+    skip: !(Platform.isLinux || Platform.isWindows || Platform.isMacOS),
   );
+}
+
+Uint8List _frame(List<int> body, Endian endian) {
+  final header = ByteData(4)..setUint32(0, body.length, endian);
+  return Uint8List.fromList([...header.buffer.asUint8List(), ...body]);
+}
+
+Uint8List _frameBody(Uint8List frame, Endian endian) {
+  expect(ByteData.sublistView(frame).getUint32(0, endian), frame.length - 4);
+  return Uint8List.sublistView(frame, 4);
+}
+
+Future<List<int>> _sendHost(
+  String executable,
+  String extensionId,
+  Map<String, String> environment,
+  List<int> request,
+) async {
+  final host = await Process.start(executable, [
+    'chrome-extension://$extensionId/',
+  ], environment: environment);
+  try {
+    final response = host.stdout.fold(
+      BytesBuilder(),
+      (buffer, chunk) => buffer..add(chunk),
+    );
+    final stderr = utf8.decoder.bind(host.stderr).join();
+    host.stdin.add(_frame(request, Endian.host));
+    await host.stdin.close();
+    expect(
+      await host.exitCode.timeout(const Duration(seconds: 8)),
+      0,
+      reason: await stderr,
+    );
+    return _frameBody((await response).takeBytes(), Endian.host);
+  } finally {
+    host.kill();
+  }
+}
+
+Future<List<int>> _sendSocket(
+  String path,
+  List<int> request, {
+  required bool encrypted,
+}) async {
+  final endpoint = encrypted ? await File(path).readAsBytes() : null;
+  final socket = await Socket.connect(
+    endpoint == null
+        ? InternetAddress(path, type: InternetAddressType.unix)
+        : InternetAddress.loopbackIPv4,
+    endpoint == null
+        ? 0
+        : ByteData.sublistView(endpoint).getUint16(0, Endian.little),
+  );
+  try {
+    final key = endpoint == null ? null : SecretKey(endpoint.sublist(2));
+    final cipher = AesGcm.with256bits();
+    final random = Random.secure();
+    final nonce = List.generate(12, (_) => random.nextInt(256));
+    nonce[0] &= 0x7f;
+    final challenge = BytesBuilder();
+    final answer = BytesBuilder();
+    if (key == null) socket.add(_frame(request, Endian.little));
+    await for (final chunk in socket.timeout(const Duration(seconds: 3))) {
+      if (key != null && challenge.length < 12) {
+        challenge.add(chunk);
+        if (challenge.length < 12) continue;
+        expect(challenge.length, 12);
+        final box = await cipher.encrypt(
+          request,
+          secretKey: key,
+          nonce: nonce,
+          aad: challenge.toBytes(),
+        );
+        socket.add(
+          _frame([
+            ...nonce,
+            ...box.cipherText,
+            ...box.mac.bytes,
+          ], Endian.little),
+        );
+      } else {
+        answer.add(chunk);
+      }
+    }
+    final body = _frameBody(answer.takeBytes(), Endian.little);
+    if (key == null) return body;
+    nonce[0] |= 0x80;
+    return await cipher.decrypt(
+      SecretBox(
+        body.sublist(0, body.length - 16),
+        nonce: nonce,
+        mac: Mac(body.sublist(body.length - 16)),
+      ),
+      secretKey: key,
+      aad: challenge.toBytes(),
+    );
+  } finally {
+    socket.destroy();
+  }
 }

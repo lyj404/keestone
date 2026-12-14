@@ -1,10 +1,18 @@
 use std::env;
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const EXTENSION_ID: &str = include_str!("../../../browser-extension/extension-id.txt");
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod loopback;
+
+#[cfg(target_os = "linux")]
+use linux::relay;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use loopback::relay;
+
+const EXTENSION_ID: &str = include_str!("../extension-id.txt");
 const MAX_REQUEST: usize = 16 * 1024;
 const MAX_RESPONSE: usize = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -17,26 +25,14 @@ fn main() -> io::Result<()> {
 
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let socket_path = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .map(|path| path.join("keestone-browser/browser-v1.sock"));
     match read_frame(&mut input, u32::from_ne_bytes, MAX_REQUEST) {
-        Ok(Some(request)) => {
-            let response = socket_path
-                .as_deref()
-                .map(|path| relay(path, &request))
-                .unwrap_or_else(|| Err(io::Error::from(ErrorKind::NotFound)));
-            match response {
-                Ok(body) => write_browser_response(&mut output, &body),
-                Err(e)
-                    if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) =>
-                {
-                    write_browser_response(&mut output, br#"{"error":"desktopUnavailable"}"#)
-                }
-                Err(_) => write_browser_response(&mut output, br#"{"error":"transportError"}"#),
+        Ok(Some(request)) => match relay(request) {
+            Ok(body) => write_browser_response(&mut output, &body),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+                write_browser_response(&mut output, br#"{"error":"desktopUnavailable"}"#)
             }
-        }
+            Err(_) => write_browser_response(&mut output, br#"{"error":"transportError"}"#),
+        },
         Ok(None) => Ok(()),
         Err(e) if e.kind() == ErrorKind::InvalidData => {
             write_browser_response(&mut output, br#"{"error":"invalidRequest"}"#)
@@ -45,13 +41,14 @@ fn main() -> io::Result<()> {
     }
 }
 
-fn relay(path: &Path, request: &[u8]) -> io::Result<Vec<u8>> {
-    let mut socket = UnixStream::connect(path)?;
-    socket.set_read_timeout(Some(TIMEOUT))?;
-    socket.set_write_timeout(Some(TIMEOUT))?;
+fn exchange(
+    socket: &mut (impl Read + Write),
+    request: &[u8],
+    maximum: usize,
+) -> io::Result<Vec<u8>> {
     socket.write_all(&(request.len() as u32).to_le_bytes())?;
     socket.write_all(request)?;
-    read_frame(&mut socket, u32::from_le_bytes, MAX_RESPONSE)?
+    read_frame(socket, u32::from_le_bytes, maximum)?
         .ok_or_else(|| io::Error::from(ErrorKind::UnexpectedEof))
 }
 

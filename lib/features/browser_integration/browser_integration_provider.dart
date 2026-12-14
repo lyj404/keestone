@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:cryptography/dart.dart';
@@ -60,16 +61,19 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
         _clearCode();
       }
     });
-    ref.onDispose(() {
-      final server = _server;
-      if (server != null) unawaited(server.close());
-    });
+    ref.onDispose(() => unawaited(close()));
     return _snapshot;
   }
 
   late final Future<void> _initialization = _start();
 
   Future<void> initialize() => _initialization;
+
+  Future<void> close() async {
+    final server = _server;
+    _server = null;
+    await server?.close();
+  }
 
   Future<void> _start() async {
     final saved = await _storage.read(key: _storageKey);
@@ -88,7 +92,11 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
     try {
       final path = await _channel.invokeMethod<String>('prepareEndpoint');
       if (path != null && ref.mounted) {
-        final server = await BrowserSocket.start(path, _handle);
+        final server = await BrowserSocket.start(
+          path,
+          _handle,
+          encryptedLoopback: Platform.isWindows || Platform.isMacOS,
+        );
         if (ref.mounted) {
           _server = server;
         } else {

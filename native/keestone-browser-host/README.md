@@ -1,0 +1,44 @@
+# KeeStone 浏览器原生宿主
+
+原生宿主负责在 Chrome 或 Chromium 扩展与 KeeStone 桌面端之间转发消息。[浏览器扩展](https://github.com/lyj404/keestone-browser-extension)有自己的源码和版本。
+
+## 构建和注册
+
+在 KeeStone 桌面仓库根目录用 Rust 编译本机宿主。如果已经拿到对应平台的宿主可执行文件，可以直接用 Node.js 20 或更新版本进行注册。
+
+```bash
+cargo build --release --locked --manifest-path native/keestone-browser-host/Cargo.toml
+```
+
+Windows（PowerShell）
+
+```powershell
+node native/keestone-browser-host/native-host.mjs install --binary native/keestone-browser-host/target/release/keestone-browser-host.exe
+```
+
+Linux 和 macOS
+
+```bash
+node native/keestone-browser-host/native-host.mjs install --binary native/keestone-browser-host/target/release/keestone-browser-host
+```
+
+在运行 KeeStone 的同一系统和用户账号下执行注册。默认注册 Chrome 和 Chromium，可用 `--browser chrome` 或 `--browser chromium` 只注册一个浏览器。Windows 在当前用户的注册表中注册。Linux 和 macOS 在浏览器的 `NativeMessagingHosts` 目录注册，使用独立浏览器配置时可以同时指定 `--browser` 和 `--user-data-dir`。
+
+Linux 上的 KeeStone 与宿主使用当前用户的 `XDG_RUNTIME_DIR`。Snap 或 Flatpak 浏览器的沙盒可能限制套接字访问或宿主启动。
+
+## 卸载
+
+```text
+node native/keestone-browser-host/native-host.mjs uninstall
+```
+
+如果安装时指定了 `--browser` 或 `--user-data-dir`，卸载时传入相同参数。
+
+## 开发检查
+
+```bash
+cargo test --locked --manifest-path native/keestone-browser-host/Cargo.toml
+flutter test test/browser_integration_test.dart
+```
+
+将 `KEESTONE_TEST_BROWSER_HOST` 设为已构建的宿主可执行文件的绝对路径，可通过真实宿主验证配对、凭据读取和锁定。Rust 宿主和注册脚本共用本目录的 `extension-id.txt`，其内容需要与浏览器扩展的 ID 一致。
