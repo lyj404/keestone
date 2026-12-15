@@ -1,0 +1,3 @@
+[submodule "keestone-browser-extension"]
+	path = keestone-browser-extension
+	url = https://github.com/lyj404/keestone-browser-extension.git
