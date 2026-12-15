@@ -15,13 +15,15 @@
 ## 功能
 
 - KDBX 3.x / 4.x 全兼容（读写、合并同步）
-- WebDAV / Git 云同步（GitHub、Gitee、GitLab）、TOTP、指纹解锁、Key File 双因素认证
+- 支持 WebDAV、Git（GitHub、Gitee、GitLab）和 S3 兼容对象存储的云同步
+- TOTP、指纹解锁、Key File 双因素认证
 - CSV / KDBX 导入导出，兼容 Chrome、1Password、LastPass、Bitwarden 等
 - 文件附件、条目历史、自定义字段、标签与分组
 - 密码生成器、自动锁定/保存、剪贴板自动清除、过期提醒
 - 本地密码健康审计（弱/重复/过期密码，不联网）
 - 可选的 Have I Been Pwned 密码泄露检查
 - Android 浏览器和应用自动填充、桌面端 AutoType 自动输入
+- [Chrome / Chromium 浏览器扩展](#浏览器扩展)，支持桌面端账号自动填充、复制 TOTP 验证码和生成密码
 - 收藏与置顶、条目模板、用户名自动提示
 - 系统托盘、键盘快捷键、亮暗主题、中英文
 
@@ -101,7 +103,7 @@ KeeStone 浏览器扩展支持 Windows、Linux 和 macOS 上的 Chrome 和 Chrom
 
 1. 到[扩展最新发布页](https://github.com/lyj404/keestone-browser-extension/releases/latest)下载 ZIP 并解压。打开 `chrome://extensions`，启用「开发者模式」，选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的目录。
 2. 按[原生宿主安装说明](native/keestone-browser-host/README.md)注册宿主，再到 KeeStone 的「设置 → 通用」开启「浏览器集成」，使用配对码连接扩展。
-3. 在扩展弹窗开启「为已保存的网站自动填充」。密码库已解锁、且只有一个匹配账号时，扩展会填入空白的登录字段，登录由你提交。
+3. 在扩展弹窗开启「为已保存的网站自动填充」，一次性授予 HTTPS 网站访问权限。密码库已解锁、且只有一个匹配账号时，扩展会填入空白的登录字段，登录由你提交。
 
 更多使用说明见[浏览器扩展仓库](https://github.com/lyj404/keestone-browser-extension)。
 
@@ -138,13 +140,16 @@ KeePass AutoType 序列。macOS 需要授予辅助功能权限；Linux 需要 X1
 
 ## 云同步
 
-KeeStone 支持两种互斥的同步后端，启用其一将自动停用另一种。
+在「设置 → 同步」中选择一个同步后端。同一时间只启用一种。
 
 - **WebDAV** — 任意标准服务器（Nextcloud、坚果云等）。
 - **Git** — 数据库存储为私密代码片段：GitHub / Gitee 走 Gist，GitLab（含自建）走
   Snippet。无需创建仓库：首次同步自动创建片段，之后的同步都是更新它。需要具备
   Gist/代码片段读写权限的个人访问令牌。冲突检测与 WebDAV 一致：若云端在上次同步
   后有变动，会弹出差异对话框，可选择下载云端版本或用本地覆盖。
+- **S3** — 将 KDBX 文件同步到 AWS S3 或 MinIO 等 S3 兼容服务中的已有存储桶。
+  配置端点、区域、存储桶、Access Key ID 和 Secret Access Key。可以指定远程目录和文件名，
+  启用路径样式寻址，或为临时凭据填写会话令牌。
 
 ## 友链
 

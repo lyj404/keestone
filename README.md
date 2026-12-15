@@ -15,14 +15,15 @@ A cross-platform KeePass-compatible password manager built with Flutter.
 ## Features
 
 - Full KDBX 3.x / 4.x compatibility (read/write, merge sync)
-- Cloud sync via WebDAV or Git (GitHub / Gitee / GitLab), TOTP, fingerprint
-  unlock, key file dual-factor auth
+- Cloud sync via WebDAV, Git (GitHub / Gitee / GitLab), or S3-compatible object storage
+- TOTP, fingerprint unlock, key file dual-factor auth
 - CSV / KDBX import & export (Chrome, 1Password, LastPass, Bitwarden, etc.)
 - File attachments, entry history, custom fields, tags & groups
 - Password generator, auto-lock/save, clipboard auto-clear, expiry reminders
 - Local password health audit (weak / reused / expired passwords; no network)
 - Optional Have I Been Pwned password breach checks
 - Android autofill for browsers and apps; desktop AutoType
+- [Chrome and Chromium extension](#browser-extension) for desktop login autofill, TOTP, and password generation
 - Favorites and pinned entries, entry templates, username suggestions
 - System tray, keyboard shortcuts, light/dark theme, Chinese/English
 
@@ -105,7 +106,7 @@ The KeeStone extension for Chrome and Chromium connects to a compatible KeeStone
 
 1. Download the ZIP from the [latest extension release](https://github.com/lyj404/keestone-browser-extension/releases/latest) and extract it. Open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to select the extracted directory containing `manifest.json`.
 2. [Register the native host](native/keestone-browser-host/README.md), then enable **Browser integration** in KeeStone under **Settings → General** and pair the extension with a code.
-3. In the extension popup, turn on **Autofill for saved sites**. The extension fills empty login fields when the vault is unlocked and a single saved account matches. You submit the form when ready.
+3. In the extension popup, turn on **Autofill for saved sites** and grant HTTPS site access once. The extension fills empty login fields when the vault is unlocked and a single saved account matches. You submit the form when ready.
 
 See the [browser extension repository](https://github.com/lyj404/keestone-browser-extension) for more details.
 
@@ -150,8 +151,7 @@ Username suggestions draw from the current database and can be disabled in setti
 
 ## Cloud Sync
 
-KeeStone supports two mutually exclusive sync backends; enabling one disables
-the other.
+Choose one active backend under **Settings → Sync**.
 
 - **WebDAV** — any standards-compliant server (Nextcloud, Jianguoyun, etc.).
 - **Git** — stores the database in a private Gist (GitHub / Gitee) or
@@ -161,6 +161,11 @@ the other.
   Conflict detection works the same as WebDAV: when the remote copy changed
   since the last sync, a diff dialog lets you choose to download the cloud
   version or overwrite it.
+- **S3** — stores the KDBX file in an existing bucket on AWS S3 or an
+  S3-compatible service such as MinIO. Enter the endpoint, region, bucket,
+  access key ID, and secret access key. You can set a remote folder and
+  filename, enable path-style addressing, or provide a session token for
+  temporary credentials.
 
 ## Friendly Links
 
