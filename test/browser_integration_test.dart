@@ -54,9 +54,12 @@ void main() {
   );
 
   test(
-    'pairs once and scopes credential reads to the live vault and site',
+    'pairs once and scopes credential reads and saves to the live vault and site',
     () async {
-      FlutterSecureStorage.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({
+        'backup_auto_enabled': 'false',
+      });
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
       final temp = await Directory.systemTemp.createTemp('keestone_browser_');
       addTearDown(() => temp.delete(recursive: true));
       final encrypted = Platform.isWindows || Platform.isMacOS;
@@ -69,13 +72,14 @@ void main() {
         'macos' => ('HOME', '.keestone-browser', 'endpoint-v1'),
         _ => ('XDG_RUNTIME_DIR', 'keestone-browser', 'browser-v1.sock'),
       };
-      final directory = await Directory('${temp.path}/$endpointDirectory')
-          .create();
+      final directory = await Directory(
+        '${temp.path}/$endpointDirectory',
+      ).create();
       final path = '${directory.path}/$endpointName';
       final nativeHost = Platform.environment['KEESTONE_TEST_BROWSER_HOST'];
-      final extensionId = File('native/keestone-browser-host/extension-id.txt')
-          .readAsStringSync()
-          .trim();
+      final extensionId = File(
+        'native/keestone-browser-host/extension-id.txt',
+      ).readAsStringSync().trim();
       const channel = MethodChannel('keestone/browser_integration');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -87,10 +91,11 @@ void main() {
       );
       addTearDown(container.dispose);
       final service = container.read(databaseServiceProvider);
+      final databasePath = '${temp.path}/fixture.kdbx';
       final db = await service.createDatabase(
         'Browser fixture',
         'test',
-        '${temp.path}/fixture.kdbx',
+        databasePath,
       );
       addTearDown(service.close);
       final vault = container.read(databaseProvider.notifier) as _VaultNotifier;
@@ -108,6 +113,12 @@ void main() {
       final deleted = service.createEntry(db.root);
       deleted.fields['URL'] = entry.fields['URL']!;
       service.deleteItem(deleted);
+      final parent = service.createGroup(db.root, 'Personal');
+      final group = service.createGroup(parent, 'Websites');
+      final recycledGroup = service.createGroup(
+        deleted.parent!,
+        'Deleted group',
+      );
 
       String? token;
       Future<Map<String, dynamic>> send(
@@ -176,8 +187,69 @@ void main() {
         greaterThan(DateTime.now().millisecondsSinceEpoch),
       );
 
+      final groupRequest = {
+        'origin': origin,
+        'session': result['session'],
+        'offset': 0,
+      };
+      final groups = await send('listSaveGroups', groupRequest);
+      expect(groups['groups'], [
+        {'id': db.root.uuid.string, 'label': db.root.name},
+        {'id': parent.uuid.string, 'label': '${db.root.name} / Personal'},
+        {
+          'id': group.uuid.string,
+          'label': '${db.root.name} / Personal / Websites',
+        },
+      ]);
+      final save = {
+        'origin': origin,
+        'session': result['session'],
+        'vaultId': groups['vaultId'],
+        'groupId': group.uuid.string,
+        'title': '  Work portal  ',
+        'username': 'new-user',
+        'password': List.filled(6, 'a').join(),
+      };
+      expect(await send('saveLogin', {...save, 'vaultId': 'other-vault'}), {
+        'error': 'draftVaultChanged',
+      });
+      expect(
+        await send('saveLogin', {
+          ...save,
+          'groupId': recycledGroup.uuid.string,
+        }),
+        {'error': 'groupUnavailable'},
+      );
+      expect(await send('saveLogin', {...save, 'password': ''}), {
+        'error': 'invalidRequest',
+      });
+      expect(await send('saveLogin', {...save, 'title': ' '}), {
+        'error': 'invalidRequest',
+      });
+      expect(await send('saveLogin', save), {'ok': true});
+      expect(await send('saveLogin', save), {'ok': true});
+      expect(group.entries.single.fields['Title']?.text, 'Work portal');
+      expect(group.entries.single.fields['UserName']?.text, 'new-user');
+      expect(group.entries.single.fields['URL']?.text, 'https://example.com');
+      expect(
+        group.entries.single.fields['Password'],
+        isA<ProtectedTextField>(),
+      );
+      expect(group.entries.single.fields['Password']?.text, save['password']);
+      const alternateOrigin = 'https://example.com:8443';
+      final legacySave = {
+        ...save,
+        'origin': alternateOrigin,
+        'groupId': parent.uuid.string,
+      }..remove('title');
+      expect(await send('saveLogin', legacySave), {'ok': true});
+      expect(parent.entries.single.fields['Title']?.text, 'example.com');
+      expect(parent.entries.single.fields['URL']?.text, alternateOrigin);
+      expect(service.isDirty, isFalse);
+
       vault.publish(null);
       expect(await send('getLogin', selection), {'error': 'locked'});
+      expect(await send('saveLogin', save), {'error': 'locked'});
       final generated = await send('generatePassword', {
         'length': 20,
         'uppercase': false,
@@ -186,8 +258,34 @@ void main() {
         'symbols': false,
       });
       expect(generated['password'], matches(RegExp(r'^[a-z]{20}$')));
-      vault.publish(db);
+      service.close();
+      final reopenedDb = await service.openFile(databasePath, 'test');
+      vault.publish(reopenedDb);
+      final reopenedGroup = reopenedDb.getGroup(uuid: group.uuid)!;
+      expect(reopenedGroup.entries.single.fields['Title']?.text, 'Work portal');
+      expect(
+        reopenedGroup.entries.single.fields['URL']?.text,
+        'https://example.com',
+      );
+      expect(
+        reopenedGroup.entries.single.fields['Password']?.text,
+        save['password'],
+      );
       expect(await send('getLogin', selection), {'error': 'staleSession'});
+      expect(await send('saveLogin', save), {'error': 'staleSession'});
+      final reopened = await send('listAccounts', {'origin': origin});
+      expect(reopened['vaultId'], groups['vaultId']);
+      expect(
+        (reopened['accounts'] as List).any(
+          (account) => account['title'] == 'Work portal',
+        ),
+        isTrue,
+      );
+      expect(
+        await send('saveLogin', {...save, 'session': reopened['session']}),
+        {'ok': true},
+      );
+      expect(reopenedGroup.entries, hasLength(1));
       await integration.revokePairings();
       expect(await send('status'), {'error': 'unpaired'});
     },

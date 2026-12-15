@@ -106,7 +106,7 @@ The KeeStone extension for Chrome and Chromium connects to a compatible KeeStone
 
 1. Download the ZIP from the [latest extension release](https://github.com/lyj404/keestone-browser-extension/releases/latest) and extract it. Open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to select the extracted directory containing `manifest.json`.
 2. [Register the native host](native/keestone-browser-host/README.md), then enable **Browser integration** in KeeStone under **Settings → General** and pair the extension with a code.
-3. In the extension popup, turn on **Autofill for saved sites** and grant HTTPS site access once. The extension fills empty login fields when the vault is unlocked and a single saved account matches. You submit the form when ready.
+3. In the extension popup, turn on **Autofill for saved sites** and grant HTTPS site access once. With the vault unlocked, click the username or password field and choose a saved account from the dropdown. You submit the form when ready.
 
 See the [browser extension repository](https://github.com/lyj404/keestone-browser-extension) for more details.
 

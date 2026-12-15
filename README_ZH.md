@@ -103,7 +103,7 @@ KeeStone 浏览器扩展支持 Windows、Linux 和 macOS 上的 Chrome 和 Chrom
 
 1. 到[扩展最新发布页](https://github.com/lyj404/keestone-browser-extension/releases/latest)下载 ZIP 并解压。打开 `chrome://extensions`，启用「开发者模式」，选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的目录。
 2. 按[原生宿主安装说明](native/keestone-browser-host/README.md)注册宿主，再到 KeeStone 的「设置 → 通用」开启「浏览器集成」，使用配对码连接扩展。
-3. 在扩展弹窗开启「为已保存的网站自动填充」，一次性授予 HTTPS 网站访问权限。密码库已解锁、且只有一个匹配账号时，扩展会填入空白的登录字段，登录由你提交。
+3. 在扩展弹窗开启「为已保存的网站自动填充」，一次性授予 HTTPS 网站访问权限。解锁密码库后，点击网页上的账号框或密码框，从下拉框选择已保存的账号，登录由你提交。
 
 更多使用说明见[浏览器扩展仓库](https://github.com/lyj404/keestone-browser-extension)。
 

@@ -11,6 +11,7 @@ import 'package:kpasslib/kpasslib.dart';
 import '../../core/utils/password_generator.dart';
 import '../../core/utils/secure_storage_helper.dart';
 import '../database/providers/database_provider.dart';
+import '../explorer/providers/explorer_provider.dart';
 import '../totp/data/totp_service.dart';
 import 'browser_origin.dart';
 import 'browser_socket.dart';
@@ -18,7 +19,13 @@ import 'browser_socket.dart';
 const _pairingDuration = Duration(minutes: 2);
 const _maxPairings = 8;
 const _maxCandidates = 50;
+const _groupsPerPage = 50;
 final _tokenPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
+
+class _SaveRejected implements Exception {
+  final String code;
+  const _SaveRejected(this.code);
+}
 
 final browserIntegrationProvider =
     NotifierProvider<BrowserIntegration, BrowserIntegrationState>(
@@ -186,11 +193,11 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
     if (_saving) return _error('busy');
     if (method == 'pair') return _pair(request['code']);
     final token = request['token'];
-    if (token is! String ||
-        !_tokenPattern.hasMatch(token) ||
-        !_verifiers.contains(_digest(token))) {
+    if (token is! String || !_tokenPattern.hasMatch(token)) {
       return _error('unpaired');
     }
+    final verifier = _digest(token);
+    if (!_verifiers.contains(verifier)) return _error('unpaired');
     final session = _vaultSession;
     if (method == 'status') {
       return {'status': session == null ? 'locked' : 'ready'};
@@ -200,7 +207,9 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
 
     if (method != 'listAccounts' &&
         method != 'getLogin' &&
-        method != 'getTotp') {
+        method != 'getTotp' &&
+        method != 'listSaveGroups' &&
+        method != 'saveLogin') {
       return _error('invalidRequest');
     }
     final rawOrigin = request['origin'];
@@ -208,6 +217,28 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
     if (origin == null || origin != rawOrigin) return _error('unsupportedSite');
 
     final database = ref.read(databaseServiceProvider);
+    final vaultId = _digest(
+      '$verifier\n${database.db!.root.uuid.string}\n${database.filePath}',
+    );
+    if (method == 'listSaveGroups' || method == 'saveLogin') {
+      if (request['session'] != session) return _error('staleSession');
+      if (method == 'listSaveGroups') {
+        final offset = request['offset'];
+        if (offset is! int || offset < 0) return _error('invalidRequest');
+        final groups = _saveGroups(database.db!.root)
+            .skip(offset)
+            .take(_groupsPerPage + 1)
+            .toList();
+        return {
+          'vaultId': vaultId,
+          'groups': groups.take(_groupsPerPage).toList(),
+          if (groups.length > _groupsPerPage)
+            'nextOffset': offset + _groupsPerPage,
+        };
+      }
+      if (request['vaultId'] != vaultId) return _error('draftVaultChanged');
+      return _saveLogin(request, origin, session, verifier);
+    }
     final matches = database.allEntries.where(
       (entry) =>
           !database.isInRecycleBin(entry) &&
@@ -216,6 +247,7 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
     if (method == 'listAccounts') {
       final accounts = matches.take(_maxCandidates + 1).toList();
       return {
+        'vaultId': vaultId,
         'session': session,
         'truncated': accounts.length > _maxCandidates,
         'accounts': accounts
@@ -253,6 +285,127 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
       'code': _totp.generateCode(config, at: now),
       'expiresAt': millis - millis % periodMs + periodMs,
     };
+  }
+
+  Iterable<Map<String, String>> _saveGroups(
+    KdbxGroup group, [
+    String path = '',
+  ]) sync* {
+    final service = ref.read(databaseServiceProvider);
+    if (service.isRecycleBinGroup(group)) return;
+    final name = _label(group.name);
+    final label = path.isEmpty ? name : '$path / $name';
+    yield {'id': group.uuid.string, 'label': label};
+    // Keep each response page within the native message size limit.
+    final parentLabel = label.length > 256 ? '… / $name' : label;
+    for (final child in group.groups) {
+      yield* _saveGroups(child, parentLabel);
+    }
+  }
+
+  Future<Map<String, Object?>> _saveLogin(
+    Map<String, Object?> request,
+    String origin,
+    String session,
+    String verifier,
+  ) async {
+    final site = Uri.parse(origin);
+    final title = request['title'] ?? site.host;
+    final groupId = request['groupId'];
+    final username = request['username'];
+    final password = request['password'];
+    if (groupId is! String ||
+        groupId.isEmpty ||
+        groupId.length > 128 ||
+        title is! String ||
+        title.trim().isEmpty ||
+        title.length > 256 ||
+        username is! String ||
+        username.trim().isEmpty ||
+        username.length > 256 ||
+        password is! String ||
+        password.isEmpty ||
+        password.length > 1024) {
+      return _error('invalidRequest');
+    }
+    final service = ref.read(databaseServiceProvider);
+    final database = service.db!;
+    final filePath = service.filePath;
+    final result = Completer<Map<String, Object?>>();
+    final save = ref
+        .read(databaseProvider.notifier)
+        .saveWithLocalCommit(
+          database: database,
+          mutate: () {
+            if (!ref.mounted ||
+                _vaultSession != session ||
+                service.filePath != filePath) {
+              throw const _SaveRejected('staleSession');
+            }
+            if (_saving || !_enabled || !_verifiers.contains(verifier)) {
+              throw _SaveRejected(
+                _saving
+                    ? 'busy'
+                    : _enabled
+                    ? 'unpaired'
+                    : 'disabled',
+              );
+            }
+            final root = database.root;
+            final group = [
+              root,
+              ...root.allGroups,
+            ].where((group) => group.uuid.string == groupId).firstOrNull;
+            if (group == null || service.isInRecycleBin(group)) {
+              throw const _SaveRejected('groupUnavailable');
+            }
+            final exists = group.entries.any(
+              (entry) =>
+                  _field(entry, 'UserName') == username &&
+                  matchesBrowserOrigin(_field(entry, 'URL'), origin) &&
+                  _field(entry, 'Password') == password,
+            );
+            if (exists) return;
+            final entry = service.createEntry(group);
+            entry.fields.addAll({
+              'Title': KdbxTextField.fromText(text: title.trim()),
+              'UserName': KdbxTextField.fromText(text: username),
+              'Password': KdbxTextField.fromText(
+                text: password,
+                protected: true,
+              ),
+              'URL': KdbxTextField.fromText(text: site.origin),
+            });
+            service.markDirty();
+            ref.invalidate(entriesProvider);
+            ref.invalidate(allTagsProvider);
+            ref.read(explorerListRevisionProvider.notifier).state++;
+          },
+          onLocalCommitted: () => result.complete({'ok': true}),
+        );
+    unawaited(
+      save.then<void>(
+        (_) {
+          if (!result.isCompleted) {
+            result.complete(
+              _error(
+                ref.mounted && _vaultSession == session
+                    ? 'saveFailed'
+                    : 'staleSession',
+              ),
+            );
+          }
+        },
+        onError: (Object error, StackTrace _) {
+          if (!result.isCompleted) {
+            result.complete(
+              _error(error is _SaveRejected ? error.code : 'saveFailed'),
+            );
+          }
+        },
+      ),
+    );
+    return result.future;
   }
 
   Future<Map<String, Object?>> _pair(Object? code) async {
