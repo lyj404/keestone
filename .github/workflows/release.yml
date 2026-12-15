@@ -150,7 +150,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/kreepto-rust/target
-          key: windows-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.toml') }}
+            native/keestone-browser-host/target
+          key: windows-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.lock', 'native/keestone-browser-host/Cargo.lock') }}
           restore-keys: windows-${{ matrix.arch }}-cargo-
 
       - uses: subosito/flutter-action@v2
@@ -167,6 +168,9 @@ jobs:
         run: cargo build --release
         working-directory: native/kreepto-rust
 
+      - name: Build browser native host
+        run: cargo build --release --locked --manifest-path native/keestone-browser-host/Cargo.toml
+
       - name: Build Flutter Windows app
         # Windows desktop has no --target-platform flag; arch comes from MSVC.
         run: flutter build windows --release
@@ -180,6 +184,9 @@ jobs:
             throw "Flutter Windows bundle directory not found: $bundleDir"
           }
           Copy-Item "native\kreepto-rust\target\release\kreepto.dll" $bundleDir
+          $hostDir = "native\keestone-browser-host"
+          Copy-Item "$hostDir\target\release\keestone-browser-host.exe" $bundleDir
+          Copy-Item "$hostDir\extension-id.txt","$hostDir\register-browser-host.ps1" $bundleDir
 
       - name: Package ZIP
         shell: pwsh
@@ -217,6 +224,27 @@ jobs:
           }
           & $iscc @isccArgs windows/inno_setup/keestone.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
+
+      - name: Verify Windows installer native host registration
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build/windows/installer -Filter "*-${{ matrix.arch }}-setup.exe" -File).FullName
+          $installDir = Join-Path $env:RUNNER_TEMP 'KeeStone browser test'
+          $install = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$installDir`"") -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "KeeStone installer failed: $($install.ExitCode)" }
+          $manifestPath = Join-Path $installDir 'com.keestone.browser.json'
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          if (-not (Test-Path -LiteralPath $manifest.path -PathType Leaf)) { throw "Native host is missing from the installer" }
+          $registry = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser','Registry32')
+          try {
+            foreach ($browser in 'Google\Chrome','Chromium') {
+              $key = $registry.OpenSubKey("Software\$browser\NativeMessagingHosts\com.keestone.browser")
+              if ($null -eq $key) { throw "Missing native host registration for $browser" }
+              try {
+                if ($key.GetValue('') -ne $manifestPath) { throw "Native host registration points to the wrong manifest" }
+              } finally { $key.Dispose() }
+            }
+          } finally { $registry.Dispose() }
 
       - name: Verify Windows packages
         shell: pwsh
@@ -270,7 +298,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/kreepto-rust/target
-          key: linux-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.toml') }}
+            native/keestone-browser-host/target
+          key: linux-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.lock', 'native/keestone-browser-host/Cargo.lock') }}
           restore-keys: linux-${{ matrix.arch }}-cargo-
 
       - uses: subosito/flutter-action@v2
@@ -289,6 +318,9 @@ jobs:
         run: cargo build --release
         working-directory: native/kreepto-rust
 
+      - name: Build browser native host
+        run: cargo build --release --locked --manifest-path native/keestone-browser-host/Cargo.toml
+
       - run: flutter build linux --release
 
       - name: Bundle native library
@@ -296,6 +328,11 @@ jobs:
           bundle_dir="build/linux/${{ matrix.flutter_arch }}/release/bundle"
           test -d "$bundle_dir"
           cp native/kreepto-rust/target/release/libkreepto.so "$bundle_dir/lib/"
+          host_dir=native/keestone-browser-host
+          install -m 755 "$host_dir/target/release/keestone-browser-host" "$bundle_dir/"
+          install -m 755 "$host_dir/register-browser-host.sh" "$bundle_dir/"
+          install -m 644 "$host_dir/extension-id.txt" "$bundle_dir/"
+          sh "$bundle_dir/register-browser-host.sh" --linux-system-manifest > "$bundle_dir/com.keestone.browser.json"
 
       - name: Package tar.gz
         run: |
@@ -313,11 +350,13 @@ jobs:
           mkdir -p "$pkg_dir/usr/share/applications"
           mkdir -p "$pkg_dir/usr/share/icons/hicolor/256x256/apps"
           mkdir -p "$pkg_dir/usr/bin"
+          package_version="$version"
+          if [[ "$tag" == v1.0.5 ]]; then package_version="$version-2"; fi
 
           # Control file
           cat > "$pkg_dir/DEBIAN/control" << CTRL
           Package: keestone
-          Version: ${version}
+          Version: ${package_version}
           Section: utils
           Priority: optional
           Architecture: ${{ matrix.deb_arch }}
@@ -329,6 +368,10 @@ jobs:
 
           # Copy build files
           cp -r "$bundle_dir"/* "$pkg_dir/opt/keestone/"
+          for browser_dir in etc/opt/chrome etc/chromium; do
+            install -Dm644 "$bundle_dir/com.keestone.browser.json" \
+              "$pkg_dir/$browser_dir/native-messaging-hosts/com.keestone.browser.json"
+          done
 
           # Symlink to /usr/bin
           ln -s /opt/keestone/keestone "$pkg_dir/usr/bin/keestone"
@@ -392,7 +435,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/kreepto-rust/target
-          key: macos-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.toml') }}
+            native/keestone-browser-host/target
+          key: macos-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.lock', 'native/keestone-browser-host/Cargo.lock') }}
           restore-keys: macos-${{ matrix.arch }}-cargo-
 
       - uses: subosito/flutter-action@v2
@@ -413,10 +457,15 @@ jobs:
           lipo -info macos/build/macos/libkreepto.dylib
           lipo macos/build/macos/libkreepto.dylib -verify_arch arm64 x86_64
 
+      - name: Build browser native host
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: cargo build --release --locked --target "${{ matrix.rust_target }}" --manifest-path native/keestone-browser-host/Cargo.toml
+
       - name: Build Flutter macOS app
         run: flutter build macos --release
 
-      - name: Verify app architecture and package ZIP
+      - name: Verify app architecture and package ZIP and PKG
         run: |
           app="build/macos/Build/Products/Release/keestone.app"
           executable="$app/Contents/MacOS/keestone"
@@ -426,13 +475,41 @@ jobs:
           test -f "$dylib"
           lipo "$executable" -verify_arch "${{ matrix.binary_arch }}"
           lipo "$dylib" -verify_arch "${{ matrix.binary_arch }}"
+          host_dir=native/keestone-browser-host
+          host="$app/Contents/MacOS/keestone-browser-host"
+          install -m 755 "$host_dir/target/${{ matrix.rust_target }}/release/keestone-browser-host" "$host"
+          install -m 755 "$host_dir/register-browser-host.sh" "$app/Contents/Resources/"
+          install -m 644 "$host_dir/extension-id.txt" "$app/Contents/Resources/"
+          lipo "$host" -verify_arch "${{ matrix.binary_arch }}"
+          codesign --force --sign - "$host"
+          codesign --force --sign - --entitlements macos/Runner/Release.entitlements "$app"
+          codesign --verify "$app"
           tag="$RELEASE_TAG"
           ditto -c -k --sequesterRsrc --keepParent "$app" "KeeStone-${tag}-macos-${{ matrix.arch }}.zip"
+
+          # The installer uses a fixed app location and system-wide Chrome/Chromium manifests.
+          root="$(mktemp -d)"
+          mkdir -p "$root/Applications"
+          ditto "$app" "$root/Applications/keestone.app"
+          for browser in 'Google/Chrome' 'Chromium'; do
+            directory="$root/Library/Application Support/$browser/NativeMessagingHosts"
+            mkdir -p "$directory"
+            sh "$host_dir/register-browser-host.sh" --macos-system-manifest > "$directory/com.keestone.browser.json"
+          done
+          components="$(mktemp -d)/components.plist"
+          pkgbuild --analyze --root "$root" "$components"
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$components"
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleOverwriteAction upgrade' "$components"
+          pkgbuild --root "$root" --component-plist "$components" --install-location / \
+            --identifier com.keestone.keestone.desktop --version "${tag#v}" \
+            "KeeStone-${tag}-macos-${{ matrix.arch }}.pkg"
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
-          path: KeeStone-*-macos-${{ matrix.arch }}.zip
+          path: |
+            KeeStone-*-macos-${{ matrix.arch }}.zip
+            KeeStone-*-macos-${{ matrix.arch }}.pkg
 
   build-android:
     needs: prepare
@@ -599,7 +676,7 @@ jobs:
             assets+=("KeeStone-$tag-linux-"{x64,arm64}.tar.gz "keestone_${version}_"{amd64,arm64}.deb)
           fi
           if [[ "$MACOS" == true ]]; then
-            assets+=("KeeStone-$tag-macos-"{arm64,x64}.zip)
+            assets+=("KeeStone-$tag-macos-"{arm64,x64}{.zip,.pkg})
           fi
           if [[ "$ANDROID" == true ]]; then
             assets+=("KeeStone-$tag-android-"{arm64-v8a,armeabi-v7a,x86_64}.apk)
@@ -635,7 +712,7 @@ jobs:
           | ![Windows](https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white) | ZIP / 压缩包: [![x64](https://img.shields.io/badge/x64-007EC6?style=flat-square)]($base/KeeStone-$tag-windows-x64.zip) [![ARM64](https://img.shields.io/badge/ARM64-3EAD5F?style=flat-square)]($base/KeeStone-$tag-windows-arm64.zip)<br>Installer / 安装程序: [![x64](https://img.shields.io/badge/x64-007EC6?style=flat-square)]($base/KeeStone-$tag-windows-x64-setup.exe) [![ARM64](https://img.shields.io/badge/ARM64-3EAD5F?style=flat-square)]($base/KeeStone-$tag-windows-arm64-setup.exe) |
           | ![Debian / Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-A81D33?style=flat-square&logo=debian&logoColor=white) | [![amd64](https://img.shields.io/badge/amd64-007EC6?style=flat-square)]($base/keestone_${version}_amd64.deb) [![arm64](https://img.shields.io/badge/arm64-3EAD5F?style=flat-square)]($base/keestone_${version}_arm64.deb) |
           | ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat-square&logo=archlinux&logoColor=white) | \`yay -S keestone-bin\` or / 或 \`paru -S keestone-bin\` |
-          | ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)]($base/KeeStone-$tag-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)]($base/KeeStone-$tag-macos-x64.zip) |
+          | ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)]($base/KeeStone-$tag-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)]($base/KeeStone-$tag-macos-x64.zip)<br>Installer / 安装包: [Apple Silicon]($base/KeeStone-$tag-macos-arm64.pkg) · [Intel]($base/KeeStone-$tag-macos-x64.pkg) |
           | ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white) | [![arm64-v8a](https://img.shields.io/badge/arm64--v8a-3DDC84?style=flat-square)]($base/KeeStone-$tag-android-arm64-v8a.apk) [![armeabi-v7a](https://img.shields.io/badge/armeabi--v7a-0F9D58?style=flat-square)]($base/KeeStone-$tag-android-armeabi-v7a.apk) [![x86_64](https://img.shields.io/badge/x86__64-4A90D9?style=flat-square)]($base/KeeStone-$tag-android-x86_64.apk) |
           EOF
 
@@ -649,6 +726,7 @@ jobs:
           generate_release_notes: true
           body_path: release-notes.md
           fail_on_unmatched_files: true
+          overwrite_files: true
           files: ${{ steps.assets.outputs.files }}
   publish-aur:
     needs: [prepare, release]
@@ -671,7 +749,9 @@ jobs:
         run: |
           version="${{ steps.version.outputs.version }}"
           sed -i "s/^pkgver=.*/pkgver=${{ steps.version.outputs.pkgver }}/" PKGBUILD
-          sed -i "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          pkgrel=1
+          if [[ "$RELEASE_TAG" == v1.0.5 ]]; then pkgrel=2; fi
+          sed -i "s/^pkgrel=.*/pkgrel=$pkgrel/" PKGBUILD
           sed -i "s/^_release_tag=.*/_release_tag=v${version}/" PKGBUILD
 
       - name: Resolve release archive checksums
@@ -687,6 +767,7 @@ jobs:
 
           for arch in x86_64 aarch64; do
             archive_url="${archive_urls[$arch]}"
+            archive_url="${archive_url#*::}"
             file="${archive_url##*/}"
             curl --fail --location --retry 4 -o "$file" "$archive_url"
             sum="$(sha256sum "$file" | cut -d' ' -f1)"

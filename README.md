@@ -105,7 +105,7 @@ stay on the device. Network failures are reported separately from a clean result
 The KeeStone extension for Chrome and Chromium connects to a compatible KeeStone desktop app on Windows, Linux, and macOS. It autofills matching website logins, copies TOTP codes, and generates passwords.
 
 1. Download the ZIP from the [latest extension release](https://github.com/lyj404/keestone-browser-extension/releases/latest) and extract it. Open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to select the extracted directory containing `manifest.json`.
-2. [Register the native host](native/keestone-browser-host/README.md), then enable **Browser integration** in KeeStone under **Settings → General** and pair the extension with a code.
+2. Windows Setup, macOS PKG, Linux DEB and AUR packages register the native host. For ZIP and tar.gz bundles, [run the included registration script](native/keestone-browser-host/README.md). Then enable **Browser integration** in KeeStone under **Settings → General** and pair the extension with a code.
 3. In the extension popup, turn on **Autofill for saved sites** and grant HTTPS site access once. With the vault unlocked, click the username or password field and choose a saved account from the dropdown. You submit the form when ready.
 
 See the [browser extension repository](https://github.com/lyj404/keestone-browser-extension) for more details.

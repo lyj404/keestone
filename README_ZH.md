@@ -102,7 +102,7 @@ flutter run -d windows    # 或 linux / macos / android
 KeeStone 浏览器扩展支持 Windows、Linux 和 macOS 上的 Chrome 和 Chromium，需要与支持浏览器集成的 KeeStone 桌面端配合使用。扩展可自动填充匹配的网站账号、复制 TOTP 验证码和生成密码。
 
 1. 到[扩展最新发布页](https://github.com/lyj404/keestone-browser-extension/releases/latest)下载 ZIP 并解压。打开 `chrome://extensions`，启用「开发者模式」，选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的目录。
-2. 按[原生宿主安装说明](native/keestone-browser-host/README.md)注册宿主，再到 KeeStone 的「设置 → 通用」开启「浏览器集成」，使用配对码连接扩展。
+2. Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会注册宿主。ZIP 或 tar.gz 用户请按[原生宿主安装说明](native/keestone-browser-host/README.md)运行内附注册脚本。然后到 KeeStone 的「设置 → 通用」开启「浏览器集成」，使用配对码连接扩展。
 3. 在扩展弹窗开启「为已保存的网站自动填充」，一次性授予 HTTPS 网站访问权限。解锁密码库后，点击网页上的账号框或密码框，从下拉框选择已保存的账号，登录由你提交。
 
 更多使用说明见[浏览器扩展仓库](https://github.com/lyj404/keestone-browser-extension)。

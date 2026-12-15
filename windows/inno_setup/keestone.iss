@@ -60,10 +60,32 @@ Source: "{#SOURCE_DIR}\kreepto.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SOURCE_DIR}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SOURCE_DIR}\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
+Source: "{#SOURCE_DIR}\keestone-browser-host.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SOURCE_DIR}\extension-id.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SOURCE_DIR}\register-browser-host.ps1"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
 Name: "{group}\{#APP_NAME}"; Filename: "{app}\{#APP_EXE_NAME}"
 Name: "{group}\{cm:UninstallProgram,{#APP_NAME}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#APP_NAME}"; Filename: "{app}\{#APP_EXE_NAME}"; Tasks: desktopicon
 
+[UninstallRun]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\register-browser-host.ps1"" -Uninstall"; Flags: runhidden; RunOnceId: "UnregisterKeeStoneBrowserHost"
+
 [Run]
 Filename: "{app}\{#APP_EXE_NAME}"; Description: "{cm:LaunchProgram,{#StringChange(APP_NAME, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\register-browser-host.ps1') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+      RaiseException('Could not register the KeeStone browser host.');
+  end;
+end;

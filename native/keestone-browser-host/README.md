@@ -2,6 +2,18 @@
 
 原生宿主负责在 Chrome 或 Chromium 扩展与 KeeStone 桌面端之间转发消息。[浏览器扩展](https://github.com/lyj404/keestone-browser-extension)有自己的源码和版本。
 
+## 从桌面发布包安装
+
+Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会随应用安装并注册宿主。便携版解压后，按所用平台运行内附脚本，然后在 KeeStone 的「设置 → 通用 → 浏览器集成」启用并配对。
+
+| 发布包 | 注册命令 |
+| --- | --- |
+| Windows ZIP | 在解压目录运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\register-browser-host.ps1` |
+| macOS ZIP | 将应用移到「应用程序」，在终端运行 `sh /Applications/keestone.app/Contents/Resources/register-browser-host.sh` |
+| Linux tar.gz | 在解压目录以当前桌面用户运行 `sh ./register-browser-host.sh` |
+
+Windows ZIP 使用同一脚本的 `-Uninstall` 参数撤销注册。macOS 和 Linux 的 ZIP / tar.gz 脚本会把宿主复制到当前用户的浏览器配置目录。若之前手动注册过旧宿主，可运行对应便携脚本刷新用户级注册。
+
 ## 构建和注册
 
 在 KeeStone 桌面仓库根目录用 Rust 编译本机宿主。如果已经拿到对应平台的宿主可执行文件，可以直接用 Node.js 20 或更新版本进行注册。

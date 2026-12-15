@@ -11,8 +11,8 @@ depends=('gtk3' 'libsecret' 'dbus' 'libx11' 'libxi')
 makedepends=()
 provides=('keestone')
 conflicts=('keestone')
-source_x86_64=("$url/releases/download/$_release_tag/KeeStone-$_release_tag-linux-x64.tar.gz")
-source_aarch64=("$url/releases/download/$_release_tag/KeeStone-$_release_tag-linux-arm64.tar.gz")
+source_x86_64=("KeeStone-$_release_tag-$pkgrel-linux-x64.tar.gz::$url/releases/download/$_release_tag/KeeStone-$_release_tag-linux-x64.tar.gz")
+source_aarch64=("KeeStone-$_release_tag-$pkgrel-linux-arm64.tar.gz::$url/releases/download/$_release_tag/KeeStone-$_release_tag-linux-arm64.tar.gz")
 sha256sums_x86_64=('SKIP')
 sha256sums_aarch64=('SKIP')
 
@@ -20,6 +20,10 @@ package() {
   cd "$srcdir"
   install -d "$pkgdir/opt/keestone"
   cp -r * "$pkgdir/opt/keestone/"
+  for browser_dir in etc/opt/chrome etc/chromium; do
+    install -Dm644 com.keestone.browser.json \
+      "$pkgdir/$browser_dir/native-messaging-hosts/com.keestone.browser.json"
+  done
 
   install -d "$pkgdir/usr/bin"
   ln -s /opt/keestone/keestone "$pkgdir/usr/bin/keestone"
