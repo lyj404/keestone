@@ -1,8 +1,9 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/services/external_url_service.dart';
 import '../../../core/widgets/button_label.dart';
@@ -24,12 +25,14 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
   static const String _licenseUrl =
       'https://github.com/lyj404/keestone/blob/main/LICENSE';
   bool _installing = false;
+  bool _downloadVerified = false;
   double? _progress;
 
   Future<void> _install(AppUpdate update) async {
     final l10n = AppLocalizations.of(context)!;
     setState(() {
       _installing = true;
+      _downloadVerified = false;
       _progress = null;
     });
     try {
@@ -44,6 +47,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             },
             confirmInstall: () async {
               if (!mounted) return false;
+              setState(() => _downloadVerified = true);
               final confirmed = await showDialog<bool>(
                 context: context,
                 builder: (context) => AlertDialog(
@@ -107,6 +111,155 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     }
   }
 
+  Widget _buildUpdateCard(
+    BuildContext context,
+    AsyncValue<AppUpdate?> updateState,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final update = updateState.isLoading || updateState.hasError
+        ? null
+        : updateState.value;
+    final (icon, title) = switch (updateState) {
+      _ when updateState.isLoading => (null, l10n.checkingAppUpdate),
+      _ when updateState.hasError => (
+        Icons.info_outline_rounded,
+        l10n.appUpdateCheckFailed,
+      ),
+      _ when update != null => (
+        Icons.system_update_rounded,
+        l10n.appUpdateAvailableVersion(update.version),
+      ),
+      _ => (Icons.check_circle_outline_rounded, l10n.alreadyLatest),
+    };
+
+    return Card(
+      margin: EdgeInsets.zero,
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Center(
+                    child: icon == null
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            icon,
+                            color: colors.onPrimaryContainer,
+                            size: 20,
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(title, style: theme.textTheme.titleMedium),
+                  ),
+                ),
+              ],
+            ),
+            if (_installing) ...[
+              const SizedBox(height: 16),
+              _buildDownloadStatus(context),
+            ] else if (update != null && update.installer != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => _install(update),
+                icon: const Icon(Icons.download_rounded),
+                label: ButtonLabel(l10n.downloadAppUpdate),
+              ),
+            ],
+            if (update != null) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      _openUrl(context, update.releasePage.toString()),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: ButtonLabel(l10n.appUpdateReleasePage),
+                ),
+              ),
+            ] else if (!updateState.isLoading && !_installing) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => ref.invalidate(appUpdateProvider),
+                  child: ButtonLabel(l10n.checkAppUpdate),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDownloadStatus(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final progress = _progress;
+    final verifying = progress == 1.0 && !_downloadVerified;
+    final label = _downloadVerified
+        ? l10n.appUpdateReadyToInstall
+        : verifying
+        ? l10n.verifyingAppUpdate
+        : l10n.downloadingAppUpdate;
+    final percent = progress == null || verifying || _downloadVerified
+        ? null
+        : NumberFormat.percentPattern(l10n.localeName).format(progress);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(label, style: theme.textTheme.bodyMedium),
+              ),
+            ),
+            if (percent != null) ...[
+              const SizedBox(width: 8),
+              Text(percent, style: theme.textTheme.labelLarge),
+            ],
+          ],
+        ),
+        if (!_downloadVerified) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: verifying ? null : progress,
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(3),
+            color: theme.colorScheme.primary,
+            backgroundColor: theme.colorScheme.outlineVariant,
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -116,7 +269,6 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final updateState = supportsAppUpdates
         ? ref.watch(appUpdateProvider)
         : null;
-    final update = updateState?.value;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.about)),
@@ -166,45 +318,14 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 24),
                 if (updateState != null) ...[
-                  if (updateState.isLoading)
-                    const CircularProgressIndicator()
-                  else if (updateState.hasError)
-                    Text(l10n.appUpdateCheckFailed)
-                  else if (update != null) ...[
-                    Text(
-                      '${l10n.newVersionAvailable} · ${update.version}',
-                      style: textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    if (_installing) ...[
-                      LinearProgressIndicator(value: _progress),
-                      const SizedBox(height: 12),
-                    ],
-                    if (update.installer != null)
-                      FilledButton.icon(
-                        onPressed: _installing ? null : () => _install(update),
-                        icon: const Icon(Icons.system_update_rounded),
-                        label: ButtonLabel(l10n.downloadAppUpdate),
-                      ),
-                    TextButton(
-                      onPressed: () =>
-                          _openUrl(context, update.releasePage.toString()),
-                      child: ButtonLabel(l10n.appUpdateReleasePage),
-                    ),
-                  ] else
-                    Text(l10n.alreadyLatest),
-                  TextButton(
-                    onPressed: updateState.isLoading || _installing
-                        ? null
-                        : () => ref.invalidate(appUpdateProvider),
-                    child: ButtonLabel(l10n.checkAppUpdate),
-                  ),
+                  _buildUpdateCard(context, updateState),
+                  const SizedBox(height: 16),
                 ],
-                const SizedBox(height: 32),
                 // Description
                 Card(
+                  margin: EdgeInsets.zero,
                   child: Padding(
                     padding: const EdgeInsets.all(16.0),
                     child: Column(

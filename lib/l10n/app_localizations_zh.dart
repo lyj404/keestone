@@ -896,6 +896,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get newVersionAvailable => '有新版本可用';
 
   @override
+  String appUpdateAvailableVersion(String version) {
+    return 'KeeStone $version 可用';
+  }
+
+  @override
   String get update => '去更新';
 
   @override
@@ -905,10 +910,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checkAppUpdate => '检查更新';
 
   @override
+  String get checkingAppUpdate => '正在检查更新…';
+
+  @override
   String get appUpdateCheckFailed => '无法检查更新，请重试。';
 
   @override
   String get downloadAppUpdate => '下载更新';
+
+  @override
+  String get downloadingAppUpdate => '正在下载更新…';
+
+  @override
+  String get verifyingAppUpdate => '正在校验下载…';
+
+  @override
+  String get appUpdateReadyToInstall => '下载已校验，可以安装';
 
   @override
   String get installAppUpdate => '打开安装程序';

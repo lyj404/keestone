@@ -344,11 +344,23 @@
   "reportIssueDescription": "反馈 Bug 或建议",
   "linkCopied": "链接已复制",
   "newVersionAvailable": "有新版本可用",
+  "appUpdateAvailableVersion": "KeeStone {version} 可用",
+  "@appUpdateAvailableVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "update": "去更新",
   "alreadyLatest": "已是最新版本",
   "checkAppUpdate": "检查更新",
+  "checkingAppUpdate": "正在检查更新…",
   "appUpdateCheckFailed": "无法检查更新，请重试。",
   "downloadAppUpdate": "下载更新",
+  "downloadingAppUpdate": "正在下载更新…",
+  "verifyingAppUpdate": "正在校验下载…",
+  "appUpdateReadyToInstall": "下载已校验，可以安装",
   "installAppUpdate": "打开安装程序",
   "installAppUpdateBody": "下载已通过校验。请在系统安装程序中继续。",
   "installWindowsAppUpdateBody": "下载已通过校验。打开安装程序时，KeeStone 将退出。",

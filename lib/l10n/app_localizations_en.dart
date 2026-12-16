@@ -918,6 +918,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newVersionAvailable => 'New version available';
 
   @override
+  String appUpdateAvailableVersion(String version) {
+    return 'KeeStone $version is available';
+  }
+
+  @override
   String get update => 'Update';
 
   @override
@@ -927,10 +932,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkAppUpdate => 'Check for updates';
 
   @override
+  String get checkingAppUpdate => 'Checking for updates…';
+
+  @override
   String get appUpdateCheckFailed => 'Could not check for updates. Try again.';
 
   @override
   String get downloadAppUpdate => 'Download update';
+
+  @override
+  String get downloadingAppUpdate => 'Downloading update…';
+
+  @override
+  String get verifyingAppUpdate => 'Verifying download…';
+
+  @override
+  String get appUpdateReadyToInstall =>
+      'Download verified and ready to install';
 
   @override
   String get installAppUpdate => 'Open installer';

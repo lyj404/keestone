@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
+import 'app_update_http_client.dart';
+
 const _repositoryPath = '/lyj404/keestone';
 const _releaseApi =
     'https://api.github.com/repos$_repositoryPath/releases/latest';
@@ -65,25 +67,40 @@ class AppUpdate {
 enum InstallResult { launched, cancelled, permissionRequired }
 
 class AppUpdateService {
-  AppUpdateService({Dio? http})
-    : _http =
-          http ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 30),
-            ),
-          );
+  AppUpdateService({Dio? http}) : _injectedHttp = http;
 
-  final Dio _http;
+  final Dio? _injectedHttp;
+  final _activeClients = <Dio>{};
   bool _busy = false;
 
-  void dispose() => _http.close(force: true);
+  void dispose() {
+    _injectedHttp?.close(force: true);
+    for (final client in _activeClients) {
+      client.close(force: true);
+    }
+    _activeClients.clear();
+  }
+
+  // A fresh session lets retries pick up changes to the platform proxy.
+  Future<T> _withHttp<T>(Future<T> Function(Dio) request) async {
+    final injected = _injectedHttp;
+    if (injected != null) return request(injected);
+
+    final client = createAppUpdateHttpClient();
+    _activeClients.add(client);
+    try {
+      return await request(client);
+    } finally {
+      if (_activeClients.remove(client)) client.close(force: true);
+    }
+  }
 
   Future<AppUpdate?> check(Version installed) async {
-    final response = await _http.get<Map<String, dynamic>>(
-      _releaseApi,
-      options: Options(headers: {'Accept': 'application/vnd.github+json'}),
+    final response = await _withHttp(
+      (client) => client.get<Map<String, dynamic>>(
+        _releaseApi,
+        options: Options(headers: {'Accept': 'application/vnd.github+json'}),
+      ),
     );
     final data = response.data!;
     final tag = data['tag_name'] as String;
@@ -137,33 +154,9 @@ class AppUpdateService {
     if (name == null) throw StateError('No matching update installer');
     _busy = true;
     try {
-      final manifest = await _http.get<String>(
-        update.assetUrl('SHA256SUMS'),
-        options: Options(responseType: ResponseType.plain),
+      final (file, expected) = await _withHttp(
+        (client) => _download(client, update, name, onProgress),
       );
-      final expected = _checksum(manifest.data!, name);
-      final cache = await getTemporaryDirectory();
-      final directory = await Directory('${cache.path}/keestone-update')
-          .create();
-      final file = File('${directory.path}/$name');
-      if (!await _matches(file, expected)) {
-        final staging = await directory.createTemp('.download-');
-        final part = File('${staging.path}/$name.part');
-        try {
-          await _http.download(
-            update.assetUrl(name),
-            part.path,
-            onReceiveProgress: onProgress,
-          );
-          if (!await _matches(part, expected)) {
-            throw const FormatException('Update checksum did not match');
-          }
-          await part.rename(file.path);
-        } finally {
-          if (await part.exists()) await part.delete();
-          await staging.delete();
-        }
-      }
       if (!await confirmInstall()) return InstallResult.cancelled;
       if (!await _matches(file, expected)) {
         throw const FormatException('Update checksum did not match');
@@ -181,6 +174,41 @@ class AppUpdateService {
     } finally {
       _busy = false;
     }
+  }
+
+  Future<(File, String)> _download(
+    Dio client,
+    AppUpdate update,
+    String name,
+    ProgressCallback onProgress,
+  ) async {
+    final manifest = await client.get<String>(
+      update.assetUrl('SHA256SUMS'),
+      options: Options(responseType: ResponseType.plain),
+    );
+    final expected = _checksum(manifest.data!, name);
+    final cache = await getTemporaryDirectory();
+    final directory = await Directory('${cache.path}/keestone-update').create();
+    final file = File('${directory.path}/$name');
+    if (await _matches(file, expected)) return (file, expected);
+
+    final staging = await directory.createTemp('.download-');
+    final part = File('${staging.path}/$name.part');
+    try {
+      await client.download(
+        update.assetUrl(name),
+        part.path,
+        onReceiveProgress: onProgress,
+      );
+      if (!await _matches(part, expected)) {
+        throw const FormatException('Update checksum did not match');
+      }
+      await part.rename(file.path);
+    } finally {
+      if (await part.exists()) await part.delete();
+      await staging.delete();
+    }
+    return (file, expected);
   }
 
   String _checksum(String manifest, String name) {

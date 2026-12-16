@@ -1777,6 +1777,12 @@ abstract class AppLocalizations {
   /// **'有新版本可用'**
   String get newVersionAvailable;
 
+  /// No description provided for @appUpdateAvailableVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'KeeStone {version} 可用'**
+  String appUpdateAvailableVersion(String version);
+
   /// No description provided for @update.
   ///
   /// In zh, this message translates to:
@@ -1795,6 +1801,12 @@ abstract class AppLocalizations {
   /// **'检查更新'**
   String get checkAppUpdate;
 
+  /// No description provided for @checkingAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查更新…'**
+  String get checkingAppUpdate;
+
   /// No description provided for @appUpdateCheckFailed.
   ///
   /// In zh, this message translates to:
@@ -1806,6 +1818,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'下载更新'**
   String get downloadAppUpdate;
+
+  /// No description provided for @downloadingAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载更新…'**
+  String get downloadingAppUpdate;
+
+  /// No description provided for @verifyingAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在校验下载…'**
+  String get verifyingAppUpdate;
+
+  /// No description provided for @appUpdateReadyToInstall.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载已校验，可以安装'**
+  String get appUpdateReadyToInstall;
 
   /// No description provided for @installAppUpdate.
   ///
