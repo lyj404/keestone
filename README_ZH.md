@@ -38,7 +38,7 @@
 | ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple%20Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-x64.zip) |
 | ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white) | [![arm64--v8a](https://img.shields.io/badge/arm64--v8a-3DDC84?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-arm64-v8a.apk) [![armeabi--v7a](https://img.shields.io/badge/armeabi--v7a-0F9D58?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-armeabi-v7a.apk) [![x86__64](https://img.shields.io/badge/x86__64-4A90D9?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-x86_64.apk) |
 
-**Chrome / Chromium 浏览器扩展** · [下载 v0.1.0 ZIP](https://github.com/lyj404/keestone-browser-extension/releases/download/v0.1.0/KeeStone-Browser-Extension-v0.1.0.zip) · [安装与配对](#浏览器扩展)
+**Chrome / Chromium 浏览器扩展** · [![最新版扩展（ZIP）](https://img.shields.io/github/v/release/lyj404/keestone-browser-extension?label=ZIP)](https://github.com/lyj404/keestone-browser-extension/releases/latest) · [安装与配对](#浏览器扩展)
 
 macOS 提供 Apple Silicon（arm64）和 Intel（x64）版本。作者本人没有 Apple
 设备，macOS 版本缺少真实设备测试，因此可能存在问题。欢迎通过

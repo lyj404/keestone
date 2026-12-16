@@ -39,7 +39,8 @@ if [ "$#" -ne 0 ] || [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
-case "$(uname -s)" in
+platform=$(uname -s)
+case "$platform" in
   Darwin)
     source="$directory/../MacOS/$host_binary"
     profile_root="$HOME/Library/Application Support"
@@ -64,9 +65,14 @@ for profile in "$chrome" "$chromium"; do
   staging=$(mktemp -d "$destination/.keestone.XXXXXXXX")
   trap 'rm -rf "$staging"' EXIT
   trap 'exit 1' HUP INT TERM
-  write_manifest "$destination/$host_binary" > "$staging/$host_name.json"
-  install -m 700 "$source" "$staging/$host_binary"
-  mv -f "$staging/$host_binary" "$destination/$host_binary"
+  if [ "$platform" = Linux ]; then
+    # Keep the host next to the portable app so it can launch that copy.
+    write_manifest "$source" > "$staging/$host_name.json"
+  else
+    write_manifest "$destination/$host_binary" > "$staging/$host_name.json"
+    install -m 700 "$source" "$staging/$host_binary"
+    mv -f "$staging/$host_binary" "$destination/$host_binary"
+  fi
   mv -f "$staging/$host_name.json" "$destination/$host_name.json"
   rm -rf "$staging"
   trap - EXIT HUP INT TERM

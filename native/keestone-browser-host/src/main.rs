@@ -2,6 +2,8 @@ use std::env;
 use std::io::{self, ErrorKind, Read, Write};
 use std::time::Duration;
 
+mod launch;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -26,6 +28,14 @@ fn main() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     match read_frame(&mut input, u32::from_ne_bytes, MAX_REQUEST) {
+        Ok(Some(request)) if launch::is_request(&request) => {
+            let response: &[u8] = if launch::desktop().is_ok() {
+                br#"{"ok":true}"#
+            } else {
+                br#"{"error":"desktopLaunchFailed"}"#
+            };
+            write_browser_response(&mut output, response)
+        }
         Ok(Some(request)) => match relay(request) {
             Ok(body) => write_browser_response(&mut output, &body),
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {

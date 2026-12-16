@@ -1,6 +1,6 @@
 # KeeStone 浏览器原生宿主
 
-原生宿主负责在 Chrome 或 Chromium 扩展与 KeeStone 桌面端之间转发消息。[浏览器扩展](https://github.com/lyj404/keestone-browser-extension)有自己的源码和版本。
+原生宿主负责在 Chrome 或 Chromium 扩展与 KeeStone 桌面端之间转发消息。桌面端未连接时，可在[浏览器扩展](https://github.com/lyj404/keestone-browser-extension)弹窗点击「启动 KeeStone」。这个按钮需要支持启动功能的扩展和原生宿主，打开密码库仍需在桌面端解锁。
 
 ## 从桌面发布包安装
 
@@ -12,7 +12,7 @@ Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会随应用安装并注
 | macOS ZIP | 将应用移到「应用程序」，在终端运行 `sh /Applications/keestone.app/Contents/Resources/register-browser-host.sh` |
 | Linux tar.gz | 在解压目录以当前桌面用户运行 `sh ./register-browser-host.sh` |
 
-Windows ZIP 使用同一脚本的 `-Uninstall` 参数撤销注册。macOS 和 Linux 的 ZIP / tar.gz 脚本会把宿主复制到当前用户的浏览器配置目录。若之前手动注册过旧宿主，可运行对应便携脚本刷新用户级注册。
+Windows ZIP 使用同一脚本的 `-Uninstall` 参数撤销注册。macOS ZIP 脚本会把宿主复制到当前用户的浏览器配置目录。Linux tar.gz 脚本直接注册解压目录中的宿主，移动目录后需要重新运行脚本。若之前手动注册过旧宿主，可运行对应便携脚本刷新用户级注册。
 
 ## 构建和注册
 
@@ -35,6 +35,8 @@ node native/keestone-browser-host/native-host.mjs install --binary native/keesto
 ```
 
 在运行 KeeStone 的同一系统和用户账号下执行注册。默认注册 Chrome 和 Chromium，可用 `--browser chrome` 或 `--browser chromium` 只注册一个浏览器。Windows 在当前用户的注册表中注册。Linux 和 macOS 在浏览器的 `NativeMessagingHosts` 目录注册，使用独立浏览器配置时可以同时指定 `--browser` 和 `--user-data-dir`。
+
+要测试从扩展启动，请使用上面的桌面发布包注册方式。Windows 宿主从同一目录启动 `keestone.exe`，Linux 宿主从同一目录或 `/opt/keestone` 启动应用，macOS 通过应用的 Bundle ID 启动。
 
 Linux 上的 KeeStone 与宿主使用当前用户的 `XDG_RUNTIME_DIR`。Snap 或 Flatpak 浏览器的沙盒可能限制套接字访问或宿主启动。
 
