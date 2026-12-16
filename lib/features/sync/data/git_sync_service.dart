@@ -109,22 +109,7 @@ class GitSyncService {
     }
 
     final gistId = config.gistId.trim();
-    if (gistId.isEmpty) {
-      // Blank gist id: either a genuine first sync or a lost id (e.g. an
-      // older build overwrote the profile). Reuse an existing KeeStone
-      // snippet when one is found so uploads never stack duplicates; only
-      // create when none exists.
-      final recoveredId = await _findExistingSnippetId(config, parsed);
-      final id = recoveredId ?? await _createSnippet(config, parsed, content);
-      final callback = onGistIdCreated;
-      if (callback != null) {
-        await callback(config.copyWith(gistId: id));
-      }
-      return RemoteFileInfo(eTag: newSha);
-    }
-    // Stale id (snippet deleted on the provider): recover or create, then
-    // persist the new id so future syncs do not keep failing.
-    final fetched = await _fetchSnippetWithRecovery(config, parsed, gistId);
+    final fetched = await _findExistingSnippet(config, parsed, gistId);
     if (fetched == null) {
       final id = await _createSnippet(config, parsed, content);
       final callback = onGistIdCreated;
@@ -132,6 +117,12 @@ class GitSyncService {
         await callback(config.copyWith(gistId: id));
       }
       return RemoteFileInfo(eTag: newSha);
+    }
+    if (!force && expectedSha == null) {
+      throw SyncException(
+        SyncErrorType.conflict,
+        'Remote database already exists',
+      );
     }
     await _updateSnippet(config, parsed, fetched.id, content);
     if (fetched.id != gistId) {
@@ -345,18 +336,17 @@ class GitSyncService {
     ({String id, Map<String, dynamic> data})? fallback;
     for (final entry in data) {
       if (entry is! Map) continue;
-      final id = entry['id'];
+      final id = _snippetId(entry['id']);
       final files = entry['files'];
       final hasFile = isGitLab
           ? files is List && files.any((f) => f is Map && f['path'] == filename)
           : files is Map && files.containsKey(filename);
       if (!hasFile) continue;
-      if (id is String && id == gistId) {
+      if (id == null) continue;
+      if (id == gistId) {
         return (id: id, data: Map<String, dynamic>.from(entry));
       }
-      if (fallback == null && id is String && id.isNotEmpty) {
-        fallback = (id: id, data: Map<String, dynamic>.from(entry));
-      }
+      fallback ??= (id: id, data: Map<String, dynamic>.from(entry));
     }
     if (fallback != null) {
       log.i(
@@ -365,15 +355,6 @@ class GitSyncService {
       );
     }
     return fallback;
-  }
-
-  /// Scans for a snippet id only (used by the upload path's recovery).
-  Future<String?> _findExistingSnippetId(
-    GitSyncConfig config,
-    _RepoRef parsed,
-  ) async {
-    final located = await _findExistingSnippet(config, parsed, '');
-    return located?.id;
   }
 
   /// Downloads the file content from the raw_url carried by a gist file
@@ -468,12 +449,18 @@ class GitSyncService {
       );
     }
     final data = response.data;
-    final id = data is Map ? data['id'] : null;
-    if (id is! String || id.isEmpty) {
+    final id = data is Map ? _snippetId(data['id']) : null;
+    if (id == null) {
       throw SyncException(SyncErrorType.serverError, 'Snippet id missing');
     }
     return id;
   }
+
+  String? _snippetId(Object? id) => switch (id) {
+    String value when value.isNotEmpty => value,
+    int value => value.toString(),
+    _ => null,
+  };
 
   Future<void> _updateSnippet(
     GitSyncConfig config,

@@ -224,17 +224,19 @@ extension _SettingsSyncCards on _SettingsScreenState {
     log.i('[GitSync] Save button clicked');
     try {
       if (!_formKey.currentState!.validate()) return;
+      final container = ProviderScope.containerOf(context, listen: false);
       final profileId = _selectedGitProfileId ?? _generateGitProfileId();
-      final existing = await ref
-          .read(gitSettingsServiceProvider)
-          .getConfigById(profileId);
-      final config = _gitConfigFromForm(profileId)
-          .copyWith(gistId: existing?.gistId ?? '');
-      await ref.read(gitSettingsServiceProvider).saveConfig(config);
-      await _disableAllWebDavProfiles();
-      await _disableAllS3Profiles();
+      final config = _gitConfigFromForm(profileId);
+      await _writeSyncSettings(container, () async {
+        final service = container.read(gitSettingsServiceProvider);
+        final existing = await service.getConfigById(profileId);
+        await service.saveConfig(
+          config.copyWith(gistId: existing?.gistId ?? ''),
+        );
+        await _disableAllWebDavProfiles(container);
+        await _disableAllS3Profiles(container);
+      });
       if (!mounted) return;
-      _invalidateSyncSettings();
       await _loadConfig();
       if (!mounted) return;
       _selectedGitProfileId = profileId;
@@ -272,8 +274,8 @@ extension _SettingsSyncCards on _SettingsScreenState {
 
   /// Disables every WebDAV profile. Used to enforce the mutual exclusion of
   /// the two sync backends when a Git profile is enabled.
-  Future<void> _disableAllWebDavProfiles() async {
-    final service = ref.read(webDavSettingsServiceProvider);
+  Future<void> _disableAllWebDavProfiles(ProviderContainer container) async {
+    final service = container.read(webDavSettingsServiceProvider);
     final state = await service.getProfilesState();
     for (final profile in state.profiles) {
       if (!profile.enabled) continue;
@@ -283,8 +285,8 @@ extension _SettingsSyncCards on _SettingsScreenState {
 
   /// Disables every Git profile. Used to enforce the mutual exclusion of the
   /// two sync backends when WebDAV is enabled.
-  Future<void> _disableGitProfiles() async {
-    final service = ref.read(gitSettingsServiceProvider);
+  Future<void> _disableGitProfiles(ProviderContainer container) async {
+    final service = container.read(gitSettingsServiceProvider);
     for (final profile in await service.getProfiles()) {
       if (!profile.enabled) continue;
       await service.saveConfig(profile.copyWith(enabled: false));
@@ -558,13 +560,15 @@ extension _SettingsSyncCards on _SettingsScreenState {
     try {
       if (!_formKey.currentState!.validate()) return;
       if (!await _confirmInsecureS3() || !mounted) return;
+      final container = ProviderScope.containerOf(context, listen: false);
       final profileId = _selectedS3ProfileId ?? _generateS3ProfileId();
       final config = _s3ConfigFromForm().copyWith(id: profileId);
-      await ref.read(s3SettingsServiceProvider).saveConfig(config);
-      await _disableAllWebDavProfiles();
-      await _disableGitProfiles();
+      await _writeSyncSettings(container, () async {
+        await container.read(s3SettingsServiceProvider).saveConfig(config);
+        await _disableAllWebDavProfiles(container);
+        await _disableGitProfiles(container);
+      });
       if (!mounted) return;
-      _invalidateSyncSettings();
       await _loadConfig();
       if (!mounted) return;
       _selectedS3ProfileId = profileId;
@@ -608,8 +612,8 @@ extension _SettingsSyncCards on _SettingsScreenState {
 
   /// Disables every S3 profile. Used to enforce the mutual exclusion of the
   /// sync backends when WebDAV or Git is enabled.
-  Future<void> _disableAllS3Profiles() async {
-    final service = ref.read(s3SettingsServiceProvider);
+  Future<void> _disableAllS3Profiles(ProviderContainer container) async {
+    final service = container.read(s3SettingsServiceProvider);
     for (final profile in await service.getProfiles()) {
       if (!profile.enabled) continue;
       await service.saveConfig(profile.copyWith(enabled: false));
@@ -620,10 +624,21 @@ extension _SettingsSyncCards on _SettingsScreenState {
     return 's3_${DateTime.now().microsecondsSinceEpoch}';
   }
 
-  void _invalidateSyncSettings() {
-    ref.invalidate(webDavConfigProvider);
-    ref.invalidate(webDavProfilesStateProvider);
-    ref.invalidate(activeSyncBackendEnabledProvider);
+  Future<void> _writeSyncSettings(
+    ProviderContainer container,
+    Future<void> Function() write,
+  ) async {
+    try {
+      await write();
+    } finally {
+      _invalidateSyncSettings(container);
+    }
+  }
+
+  void _invalidateSyncSettings(ProviderContainer container) {
+    container.invalidate(webDavConfigProvider);
+    container.invalidate(webDavProfilesStateProvider);
+    container.invalidate(activeSyncBackendEnabledProvider);
   }
 
   Widget _webdavToggleCard(Brightness brightness, AppLocalizations l10n) {

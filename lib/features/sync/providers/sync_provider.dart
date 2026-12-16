@@ -65,21 +65,22 @@ class ResolvedSyncBackend {
 /// Resolution rules (must stay the single source of truth):
 /// - `git_`-prefixed id: only that Git profile qualifies.
 /// - `s3_`-prefixed id: only that S3 profile qualifies.
-/// - otherwise: the highest-priority enabled config wins in the order
-///   Git > S3 > WebDAV (the profile id spaces are disjoint, so Git and S3
-///   are looked up without the id), then the WebDAV profile matching
-///   [profileId] (or the active one when null).
+/// - any other non-null id: only that WebDAV profile qualifies.
+/// - null id: the highest-priority enabled backend wins (Git > S3 > WebDAV).
 Future<ResolvedSyncBackend> resolveSyncBackend(
   Future<GitSyncConfig?> Function(String? id) gitConfigById,
   Future<S3SyncConfig?> Function(String? id) s3ConfigById,
   Future<WebDavConfig?> Function(String? id) webDavConfigById,
   String? profileId,
 ) async {
-  if (profileId != null && profileId.startsWith('git_')) {
-    return ResolvedSyncBackend(git: await gitConfigById(profileId));
-  }
-  if (profileId != null && profileId.startsWith('s3_')) {
-    return ResolvedSyncBackend(s3: await s3ConfigById(profileId));
+  if (profileId != null) {
+    if (profileId.startsWith('git_')) {
+      return ResolvedSyncBackend(git: await gitConfigById(profileId));
+    }
+    if (profileId.startsWith('s3_')) {
+      return ResolvedSyncBackend(s3: await s3ConfigById(profileId));
+    }
+    return ResolvedSyncBackend(webdav: await webDavConfigById(profileId));
   }
   final git = await gitConfigById(null);
   if (git != null && git.enabled) {
@@ -89,6 +90,6 @@ Future<ResolvedSyncBackend> resolveSyncBackend(
   if (s3 != null && s3.enabled) {
     return ResolvedSyncBackend(s3: s3);
   }
-  final webdav = await webDavConfigById(profileId);
+  final webdav = await webDavConfigById(null);
   return ResolvedSyncBackend(git: git, s3: s3, webdav: webdav);
 }

@@ -411,7 +411,16 @@ void main() {
         ],
       }),
     });
-    container.read(openedFromCloudProvider.notifier).state = true;
+    await notifier.close();
+    await notifier.openFile(
+      path,
+      'test-password',
+      isCloud: true,
+      webDavProfileId: 'test',
+      syncedETag: '"test-revision"',
+    );
+    database = service.db!;
+    entry = service.allEntries.single;
     expect(await remember(), AutofillAssociationResult.savedLocally);
     final reopened = DatabaseService();
     await reopened.openFile(path, 'test-password');

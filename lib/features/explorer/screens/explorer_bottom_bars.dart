@@ -310,28 +310,23 @@ Future<void> _syncToCloud(BuildContext context) async {
   final container = ProviderScope.containerOf(context);
   final l10n = AppLocalizations.of(context)!;
   final notifier = container.read(databaseProvider.notifier);
+  final session = notifier.session;
   final isCloud = container.read(openedFromCloudProvider);
 
   // Validate via the shared backend resolver so this entry point cannot
   // disagree with DatabaseNotifier about which backend is in play.
-  final profileId = isCloud
-      ? (await container.read(recentFilesServiceProvider).getLastOpenedFile())
-            ?.webDavProfileId
-      : null;
   final backend = await resolveSyncBackend(
     (id) => container.read(gitSettingsServiceProvider).getConfigById(id),
     (id) => container.read(s3SettingsServiceProvider).getConfigById(id),
     (id) => container.read(webDavSettingsServiceProvider).getConfigById(id),
-    profileId,
+    isCloud ? notifier.syncProfileId : null,
   );
+  if (!context.mounted || notifier.session != session) return;
   if (!backend.hasEnabled) {
-    if (context.mounted) {
-      showToast(context, l10n.pleaseConfigureSync, isError: true);
-      unawaited(context.push('/settings'));
-    }
+    showToast(context, l10n.pleaseConfigureSync, isError: true);
+    unawaited(context.push('/settings'));
     return;
   }
-  if (!context.mounted) return;
   unawaited(
     showDialog(
       context: context,
@@ -371,11 +366,12 @@ Future<void> _syncToCloud(BuildContext context) async {
     }
     if (context.mounted) {
       Navigator.of(context).pop();
+      if (notifier.session != session) return;
       final syncState = container.read(syncStateProvider);
       if (syncState == SyncState.success) {
         showToast(context, l10n.syncedToCloud);
       } else if (syncState == SyncState.conflict) {
-        _showSyncToCloudConflictDialog(context);
+        unawaited(_showSyncToCloudConflictDialog(context));
       } else {
         final error = container.read(databaseProvider.notifier).lastSyncError;
         if (context.mounted) {
@@ -385,6 +381,8 @@ Future<void> _syncToCloud(BuildContext context) async {
           );
         }
       }
+    } else if (notifier.session == session) {
+      notifier.dismissLocalSyncConflict();
     }
   } catch (e) {
     if (context.mounted) {
@@ -394,13 +392,17 @@ Future<void> _syncToCloud(BuildContext context) async {
   }
 }
 
+enum _LocalSyncChoice { download, overwrite }
+
 /// Shown when linking a local database to the cloud finds an existing remote
 /// database. The user chooses to pull the cloud version down (discarding local
 /// changes) or to overwrite the cloud copy with the local one.
-void _showSyncToCloudConflictDialog(BuildContext context) {
+Future<void> _showSyncToCloudConflictDialog(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
   final container = ProviderScope.containerOf(context);
-  showDialog(
+  final notifier = container.read(databaseProvider.notifier);
+  final session = notifier.session;
+  final choice = await showDialog<_LocalSyncChoice>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(l10n.syncConflict),
@@ -411,47 +413,53 @@ void _showSyncToCloudConflictDialog(BuildContext context) {
           child: ButtonLabel(l10n.cancel),
         ),
         OutlinedButton(
-          onPressed: () {
-            Navigator.pop(ctx);
-            _syncFromCloud(context);
-          },
+          onPressed: () => Navigator.pop(ctx, _LocalSyncChoice.download),
           child: ButtonLabel(l10n.downloadCloudVersion),
         ),
         FilledButton(
-          onPressed: () async {
-            Navigator.pop(ctx);
-            await container.read(databaseProvider.notifier).forceUpload();
-            if (context.mounted) {
-              final syncState = container.read(syncStateProvider);
-              if (syncState == SyncState.success) {
-                showToast(context, l10n.overwrittenToCloud);
-              } else {
-                showToast(context, l10n.syncFailed, isError: true);
-              }
-            }
-          },
+          onPressed: () => Navigator.pop(ctx, _LocalSyncChoice.overwrite),
           child: ButtonLabel(l10n.overwriteCloud),
         ),
       ],
     ),
   );
+  if (notifier.session != session) return;
+  try {
+    if (!context.mounted || choice == null) return;
+    if (choice == _LocalSyncChoice.download) {
+      await _syncFromCloud(context, resolveLocalConflict: true);
+    } else {
+      await notifier.forceUpload(resolveLocalConflict: true);
+      if (!context.mounted || notifier.session != session) return;
+      if (container.read(syncStateProvider) == SyncState.success) {
+        showToast(context, l10n.overwrittenToCloud);
+      } else {
+        showToast(context, l10n.syncFailed, isError: true);
+      }
+    }
+  } finally {
+    if (notifier.session == session) notifier.dismissLocalSyncConflict();
+  }
 }
 
-Future<void> _syncFromCloud(BuildContext context) async {
+Future<void> _syncFromCloud(
+  BuildContext context, {
+  bool resolveLocalConflict = false,
+}) async {
   final container = ProviderScope.containerOf(context);
   final l10n = AppLocalizations.of(context)!;
-  final recent = await container
-      .read(recentFilesServiceProvider)
-      .getLastOpenedFile();
-  final backend = await resolveSyncBackend(
-    (id) => container.read(gitSettingsServiceProvider).getConfigById(id),
-    (id) => container.read(s3SettingsServiceProvider).getConfigById(id),
-    (id) => container.read(webDavSettingsServiceProvider).getConfigById(id),
-    recent?.webDavProfileId,
-  );
-  // An enabled Git or S3 config wins over WebDAV, matching DatabaseNotifier.
-  final useGit = backend.hasGit;
-  if (!backend.hasEnabled) {
+  final notifier = container.read(databaseProvider.notifier);
+  final session = notifier.session;
+  final backend = resolveLocalConflict
+      ? null
+      : await resolveSyncBackend(
+          (id) => container.read(gitSettingsServiceProvider).getConfigById(id),
+          (id) => container.read(s3SettingsServiceProvider).getConfigById(id),
+          (id) =>
+              container.read(webDavSettingsServiceProvider).getConfigById(id),
+          notifier.syncProfileId,
+        );
+  if (backend != null && !backend.hasEnabled) {
     if (context.mounted) {
       _showSyncErrorDialog(context, l10n.pleaseConfigureSync);
     }
@@ -462,7 +470,7 @@ Future<void> _syncFromCloud(BuildContext context) async {
   // reloadFromCloud and report it through the standard sync error dialog;
   // only WebDAV needs the upfront remoteFileExists probe to avoid
   // clobbering an absent path.
-  if (!useGit && !backend.hasS3) {
+  if (backend != null && backend.hasWebdav) {
     final bool exists;
     try {
       exists = await container
@@ -484,7 +492,7 @@ Future<void> _syncFromCloud(BuildContext context) async {
       return;
     }
   }
-  if (!context.mounted) return;
+  if (!context.mounted || notifier.session != session) return;
   unawaited(
     showDialog(
       context: context,
@@ -515,12 +523,11 @@ Future<void> _syncFromCloud(BuildContext context) async {
     ),
   );
   try {
-    final container = ProviderScope.containerOf(context);
-    await container.read(databaseProvider.notifier).reloadFromCloud();
+    await notifier.reloadFromCloud(resolveLocalConflict: resolveLocalConflict);
     container.invalidate(entriesProvider);
     if (context.mounted) {
       Navigator.of(context).pop();
-      showToast(context, l10n.syncedFromCloud);
+      if (notifier.session == session) showToast(context, l10n.syncedFromCloud);
     }
   } catch (e) {
     if (context.mounted) {

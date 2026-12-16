@@ -34,12 +34,30 @@ case "${1:-}:$#" in
     ;;
 esac
 
-if [ "$#" -ne 0 ] || [ "$(id -u)" -eq 0 ]; then
-  echo 'Run this script without arguments as the desktop user.' >&2
+platform=$(uname -s)
+unregister=false
+portable_directory=$directory
+case "$platform:${1:-}:$#" in
+  Linux:--unregister:1) unregister=true ;;
+  Linux:--unregister:2)
+    unregister=true
+    case "$2" in
+      /*) portable_directory=${2%/} ;;
+      *) echo 'Pass the absolute path of the original portable directory.' >&2; exit 1 ;;
+    esac
+    ;;
+  *::0) ;;
+  *)
+    echo 'Usage: register-browser-host.sh [--unregister [portable-directory]] (unregister is Linux only)' >&2
+    exit 1
+    ;;
+esac
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo 'Run this script as the desktop user.' >&2
   exit 1
 fi
 
-platform=$(uname -s)
 case "$platform" in
   Darwin)
     source="$directory/../MacOS/$host_binary"
@@ -49,13 +67,26 @@ case "$platform" in
     install -d -m 700 "$HOME/.keestone-browser"
     ;;
   Linux)
-    source="$directory/$host_binary"
+    source="$portable_directory/$host_binary"
     profile_root="${XDG_CONFIG_HOME:-$HOME/.config}"
     chrome="${CHROME_CONFIG_HOME:-$profile_root}/google-chrome"
     chromium="$profile_root/chromium"
     ;;
   *) echo 'This script supports Linux and macOS.' >&2; exit 1 ;;
 esac
+
+if "$unregister"; then
+  expected=$(write_manifest "$source")
+  for profile in "$chrome" "$chromium"; do
+    manifest="$profile/NativeMessagingHosts/$host_name.json"
+    if [ -f "$manifest" ] && [ ! -L "$manifest" ] &&
+       printf '%s\n' "$expected" | cmp -s - "$manifest"; then
+      rm -f "$manifest"
+      printf 'Removed %s\n' "$manifest"
+    fi
+  done
+  exit
+fi
 
 test -x "$source"
 umask 077

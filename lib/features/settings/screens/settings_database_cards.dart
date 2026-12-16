@@ -359,18 +359,20 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
         remoteFilename: _filenameController.text.trim(),
         enabled: _enabled,
       );
-      await ref.read(webDavSettingsServiceProvider).saveConfig(config);
-      await ref.read(webDavSettingsServiceProvider).setActiveProfile(profileId);
-      if (_enabled) {
-        // The sync backends are mutually exclusive: enabling WebDAV disables
-        // Git and S3 so no entry point can ever pick the wrong one.
-        await _disableGitProfiles();
-        await _disableAllS3Profiles();
-      }
+      final container = ProviderScope.containerOf(context, listen: false);
+      await _writeSyncSettings(container, () async {
+        final service = container.read(webDavSettingsServiceProvider);
+        await service.saveConfig(config);
+        await service.setActiveProfile(profileId);
+        if (config.enabled) {
+          await _disableGitProfiles(container);
+          await _disableAllS3Profiles(container);
+        }
+      });
+      if (!mounted) return;
       _selectedProfileId = profileId;
       await _loadConfig();
       if (!mounted) return;
-      _invalidateSyncSettings();
       log.i('[WebDAV] Save completed, profiles=${_profiles.length}');
       if (_profiles.isEmpty) {
         log.e(
@@ -414,8 +416,12 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
 
   Future<void> _selectProfile(String profileId) async {
     try {
+      final container = ProviderScope.containerOf(context, listen: false);
       final service = ref.read(webDavSettingsServiceProvider);
-      await service.setActiveProfile(profileId);
+      await _writeSyncSettings(
+        container,
+        () => service.setActiveProfile(profileId),
+      );
       final config = await service.getConfigById(profileId);
       if (!mounted) return;
       setState(() {
@@ -424,7 +430,6 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
         _connectionOk = null;
         _connectionError = null;
       });
-      _invalidateSyncSettings();
     } catch (e, st) {
       log.e('Failed to select profile', error: e, stackTrace: st);
       if (mounted) {
@@ -444,9 +449,12 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
         username: '',
         password: '',
       );
-      await ref.read(webDavSettingsServiceProvider).saveConfig(profile);
-      await _loadConfig();
-      if (mounted) _invalidateSyncSettings();
+      final container = ProviderScope.containerOf(context, listen: false);
+      await _writeSyncSettings(
+        container,
+        () => container.read(webDavSettingsServiceProvider).saveConfig(profile),
+      );
+      if (mounted) await _loadConfig();
     } catch (e, st) {
       log.e('Failed to create profile', error: e, stackTrace: st);
       if (mounted) {
@@ -482,11 +490,16 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     try {
-      await ref.read(webDavSettingsServiceProvider).deleteProfile(profile.id);
-      await _loadConfig();
-      if (mounted) _invalidateSyncSettings();
+      final container = ProviderScope.containerOf(context, listen: false);
+      await _writeSyncSettings(
+        container,
+        () => container
+            .read(webDavSettingsServiceProvider)
+            .deleteProfile(profile.id),
+      );
+      if (mounted) await _loadConfig();
     } catch (e, st) {
       log.e('Failed to delete profile', error: e, stackTrace: st);
       if (mounted) {

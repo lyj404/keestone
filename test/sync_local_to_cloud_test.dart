@@ -14,6 +14,9 @@ import 'package:keestone/features/autofill/services/autofill_snapshot_service.da
 import 'package:keestone/features/database/data/database_service.dart';
 import 'package:keestone/features/database/providers/database_provider.dart';
 import 'package:keestone/features/settings/data/webdav_config.dart';
+import 'package:keestone/features/settings/providers/settings_provider.dart';
+import 'package:keestone/features/sync/data/git_config.dart';
+import 'package:keestone/features/sync/data/s3_config.dart';
 import 'package:keestone/features/sync/data/sync_service.dart';
 import 'package:keestone/features/sync/providers/sync_provider.dart';
 import 'package:kpasslib/kpasslib.dart';
@@ -31,6 +34,8 @@ class _FakeSyncService extends SyncService {
   int uploadCalls = 0;
   RemoteFileInfo? lastExpected;
   bool lastForce = false;
+  Uint8List? remoteBytes;
+  SyncException? nextUploadFailure;
   final uploadStarted = Completer<void>();
   Completer<SyncException>? pendingUploadFailure;
 
@@ -54,6 +59,9 @@ class _FakeSyncService extends SyncService {
     uploadCalls++;
     lastExpected = expected;
     lastForce = force;
+    final nextFailure = nextUploadFailure;
+    nextUploadFailure = null;
+    if (nextFailure != null) throw nextFailure;
     final pending = pendingUploadFailure;
     if (pending != null) {
       uploadStarted.complete();
@@ -66,9 +74,9 @@ class _FakeSyncService extends SyncService {
   Future<({Uint8List bytes, RemoteFileInfo info})?> downloadWithInfo(
     WebDavConfig config,
   ) async {
-    // inspectCloudDiff() calls this on conflict; returning null keeps the
-    // audit best-effort without needing a real remote database.
-    return null;
+    final bytes = remoteBytes;
+    final info = remoteInfo;
+    return bytes == null || info == null ? null : (bytes: bytes, info: info);
   }
 
   @override
@@ -158,36 +166,38 @@ void main() {
     );
   }
 
-  test('empty remote: links local database and uploads conditionally',
-      () async {
-    await seedWebDavProfile(enabled: true);
-    final fake = _FakeSyncService(remoteInfo: null);
-    final container = makeContainer(fake);
-    addTearDown(container.dispose);
+  test(
+    'empty remote: links local database and uploads conditionally',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      final fake = _FakeSyncService(remoteInfo: null);
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
 
-    final notifier = container.read(databaseProvider.notifier);
-    await notifier.openFile(databasePath, 'test-password', isCloud: false);
-    expect(container.read(openedFromCloudProvider), isFalse);
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(databasePath, 'test-password', isCloud: false);
+      expect(container.read(openedFromCloudProvider), isFalse);
 
-    await notifier.syncLocalToCloud();
+      await notifier.syncLocalToCloud();
 
-    expect(container.read(syncStateProvider), SyncState.success);
-    expect(container.read(openedFromCloudProvider), isTrue);
-    expect(fake.ensureDirCalls, 1);
-    expect(fake.uploadCalls, 1);
-    // A never-seen remote must use the conditional (If-None-Match) path.
-    expect(fake.lastExpected, isNull);
-    expect(fake.lastForce, isFalse);
+      expect(container.read(syncStateProvider), SyncState.success);
+      expect(container.read(openedFromCloudProvider), isTrue);
+      expect(fake.ensureDirCalls, 1);
+      expect(fake.uploadCalls, 1);
+      // A never-seen remote must use the conditional (If-None-Match) path.
+      expect(fake.lastExpected, isNull);
+      expect(fake.lastForce, isFalse);
 
-    final recent = await container
-        .read(recentFilesServiceProvider)
-        .getLastOpenedFile();
-    expect(recent?.isCloud, isTrue);
-    expect(recent?.webDavProfileId, 'p1');
-    expect(recent?.remotePath, '/vaults/vault.kdbx');
-  });
+      final recent = await container
+          .read(recentFilesServiceProvider)
+          .getLastOpenedFile();
+      expect(recent?.isCloud, isTrue);
+      expect(recent?.webDavProfileId, 'p1');
+      expect(recent?.remotePath, '/vaults/vault.kdbx');
+    },
+  );
 
-  test('existing remote: reports a conflict and never overwrites', () async {
+  test('cancelling an upload conflict keeps subsequent saves local', () async {
     await seedWebDavProfile(enabled: true);
     final fake = _FakeSyncService(
       remoteInfo: const RemoteFileInfo(eTag: '"remote"'),
@@ -201,12 +211,118 @@ void main() {
     await notifier.syncLocalToCloud();
 
     expect(container.read(syncStateProvider), SyncState.conflict);
-    // No upload happened — the existing remote database is preserved.
     expect(fake.uploadCalls, 0);
-    // The database is now associated with the profile so the user can resolve
-    // the conflict (download / overwrite).
-    expect(container.read(openedFromCloudProvider), isTrue);
+    expect(container.read(openedFromCloudProvider), isFalse);
+    expect(notifier.syncProfileId, isNull);
+    expect(
+      container.read(databaseServiceProvider).lastSyncedRemoteInfo,
+      isNull,
+    );
+
+    notifier.dismissLocalSyncConflict();
+    expect(container.read(syncStateProvider), SyncState.idle);
+    notifier.markDirty();
+    expect(await notifier.save(), isTrue);
+    expect(fake.uploadCalls, 0);
   });
+
+  test(
+    'creation conflict keeps the target for an explicit overwrite',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      final fake = _FakeSyncService()
+        ..nextUploadFailure = SyncException(SyncErrorType.conflict, 'HTTP 412');
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
+
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(databasePath, 'test-password');
+      await notifier.syncLocalToCloud();
+
+      expect(container.read(syncStateProvider), SyncState.conflict);
+      expect(container.read(openedFromCloudProvider), isFalse);
+      expect(fake.lastForce, isFalse);
+
+      await notifier.forceUpload(resolveLocalConflict: true);
+      expect(fake.uploadCalls, 2);
+      expect(fake.lastForce, isTrue);
+      expect(container.read(syncStateProvider), SyncState.success);
+      expect(container.read(openedFromCloudProvider), isTrue);
+      expect(notifier.syncProfileId, 'p1');
+    },
+  );
+
+  test(
+    'downloading to resolve a conflict links the downloaded revision',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      const info = RemoteFileInfo(eTag: '"downloaded"');
+      final fake = _FakeSyncService(remoteInfo: info)
+        ..remoteBytes = await File(databasePath).readAsBytes();
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
+
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(databasePath, 'test-password');
+      await notifier.syncLocalToCloud();
+      expect(container.read(openedFromCloudProvider), isFalse);
+
+      await notifier.reloadFromCloud(resolveLocalConflict: true);
+      expect(container.read(openedFromCloudProvider), isTrue);
+      expect(notifier.syncProfileId, 'p1');
+      expect(
+        container.read(databaseServiceProvider).lastSyncedRemoteInfo,
+        info,
+      );
+      expect(fake.uploadCalls, 0);
+    },
+  );
+
+  test(
+    'linked WebDAV saves stay on the bound profile when Git is enabled',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      final fake = _FakeSyncService();
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(
+        databasePath,
+        'test-password',
+        isCloud: true,
+        webDavProfileId: 'p1',
+        syncedETag: '"original"',
+      );
+      await container
+          .read(gitSettingsServiceProvider)
+          .saveConfig(
+            const GitSyncConfig(
+              id: 'git_1',
+              name: 'Git',
+              provider: 'gitlab',
+              enabled: true,
+            ),
+          );
+      await container
+          .read(s3SettingsServiceProvider)
+          .saveConfig(
+            const S3SyncConfig(id: 's3_1', name: 'S3', enabled: true),
+          );
+
+      notifier.markDirty();
+      expect(await notifier.save(), isTrue);
+      expect(fake.uploadCalls, 1);
+      expect(fake.lastExpected?.eTag, '"original"');
+
+      final webdav = container.read(webDavSettingsServiceProvider);
+      final config = (await webdav.getConfigById('p1'))!;
+      await webdav.saveConfig(config.copyWith(enabled: false));
+      notifier.markDirty();
+      expect(await notifier.save(), isTrue);
+      expect(fake.uploadCalls, 1);
+      expect(notifier.syncProfileId, 'p1');
+    },
+  );
 
   test('disabled WebDAV: throws and leaves the database local', () async {
     await seedWebDavProfile(enabled: false);

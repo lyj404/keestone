@@ -251,11 +251,9 @@ class S3SyncService {
     return (bytes: Uint8List.fromList(data), info: info);
   }
 
-  /// Uploads the database as one object. With [expected] the local revision
-  /// token is compared against the remote's before writing; a mismatch maps
-  /// to [SyncErrorType.conflict] so the caller's diff dialog opens, matching
-  /// the WebDAV 412 flow. Never retried after the check once writing starts:
-  /// an ambiguous network failure means the caller must fetch remote state.
+  /// Uploads the database as one object. With a known ETag, checks the remote
+  /// revision before writing. Without one, creates the object conditionally.
+  /// Failed preconditions are reported as [SyncErrorType.conflict].
   Future<RemoteFileInfo> uploadDatabase(
     S3SyncConfig config,
     Uint8List bytes, {
@@ -288,6 +286,7 @@ class S3SyncService {
       config.objectKey,
       payloadHash: payloadHash,
       body: bytes,
+      headers: {if (!force && expected?.eTag == null) 'if-none-match': '*'},
       operation: 'PutObject',
     );
     _assertStatus(response.statusCode, 'PutObject');
@@ -412,6 +411,7 @@ class S3SyncService {
     required String operation,
     Uint8List? body,
     ResponseType? responseType,
+    Map<String, String> headers = const {},
   }) {
     return _withRetry(operation, () async {
       // One string serves as both the wire path and the SigV4 canonical URI,
@@ -420,6 +420,7 @@ class S3SyncService {
       final wirePath = config.requestPath(key);
       final hostHeader = config.requestHost();
       final extraHeaders = <String, String>{
+        ...headers,
         if (config.sessionToken.trim().isNotEmpty)
           'x-amz-security-token': config.sessionToken.trim(),
       };

@@ -14,6 +14,8 @@ Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会随应用安装并注
 
 Windows ZIP 使用同一脚本的 `-Uninstall` 参数撤销注册。macOS ZIP 脚本会把宿主复制到当前用户的浏览器配置目录。Linux tar.gz 脚本直接注册解压目录中的宿主，移动目录后需要重新运行脚本。若之前手动注册过旧宿主，可运行对应便携脚本刷新用户级注册。
 
+Linux tar.gz 用户改用 DEB 或 AUR 包时，请先在原解压目录以同一桌面用户运行 `sh ./register-browser-host.sh --unregister`。Chrome 和 Chromium 会优先读取用户级清单，注销后即可使用系统软件包安装的清单。若原目录已经删除或移动，可从新版解压目录运行 `sh ./register-browser-host.sh --unregister "/原解压目录的绝对路径"`。请沿用注册时的 `XDG_CONFIG_HOME` 和 `CHROME_CONFIG_HOME` 设置。注销只删除与该便携版匹配的用户级清单。
+
 ## 构建和注册
 
 在 KeeStone 桌面仓库根目录用 Rust 编译本机宿主。如果已经拿到对应平台的宿主可执行文件，可以直接用 Node.js 20 或更新版本进行注册。

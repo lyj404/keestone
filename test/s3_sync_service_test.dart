@@ -1,8 +1,67 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:keestone/features/sync/data/s3_config.dart';
 import 'package:keestone/features/sync/data/s3_sync_service.dart';
 
 void main() {
+  test(
+    'first S3 PUT signs a create-only condition and reports HTTP 412',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final service = S3SyncService();
+      addTearDown(service.dispose);
+      final config = S3SyncConfig(
+        id: 's3_test',
+        name: 'S3',
+        endpoint: 'http://127.0.0.1:${server.port}',
+        bucket: 'vaults',
+        accessKeyId: 'test',
+        secretAccessKey: 'test',
+      );
+      final requests = <(String, String?, String?)>[];
+      server.listen((request) async {
+        await request.drain<void>();
+        final condition = request.headers.value(HttpHeaders.ifNoneMatchHeader);
+        requests.add((
+          request.method,
+          condition,
+          request.headers.value(HttpHeaders.authorizationHeader),
+        ));
+        if (request.method == 'HEAD') {
+          request.response.statusCode = HttpStatus.notFound;
+        } else if (condition == '*') {
+          request.response.statusCode = HttpStatus.preconditionFailed;
+        } else {
+          request.response.headers.set(HttpHeaders.etagHeader, '"forced"');
+        }
+        await request.response.close();
+      });
+
+      expect(await service.getRemoteFileInfo(config), isNull);
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      await expectLater(
+        service.uploadDatabase(config, bytes),
+        throwsA(
+          isA<SyncException>().having(
+            (e) => e.type,
+            'type',
+            SyncErrorType.conflict,
+          ),
+        ),
+      );
+      expect(requests.map((r) => r.$1), ['HEAD', 'PUT']);
+      expect(requests.last.$2, '*');
+      expect(requests.last.$3, contains('SignedHeaders=host;if-none-match;'));
+
+      await service.uploadDatabase(config, bytes, force: true);
+      expect(requests.last.$1, 'PUT');
+      expect(requests.last.$2, isNull);
+    },
+  );
+
   group('signSigV4 (AWS published test vectors)', () {
     // Example: GET Object from the AWS S3 SigV4 header-based-auth docs
     // (bucket examplebucket, key test.txt, range header, 2013-05-24). The

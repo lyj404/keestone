@@ -98,15 +98,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _loadConfig() async {
-    final state = await ref
-        .read(webDavSettingsServiceProvider)
-        .getProfilesState();
-    final gitProfiles = await ref
-        .read(gitSettingsServiceProvider)
-        .getProfiles();
-    final s3Profiles = await ref
-        .read(s3SettingsServiceProvider)
-        .getProfiles();
+    final webdav = ref.read(webDavSettingsServiceProvider);
+    final git = ref.read(gitSettingsServiceProvider);
+    final s3 = ref.read(s3SettingsServiceProvider);
+    final state = await webdav.getProfilesState();
+    final gitProfiles = await git.getProfiles();
+    final s3Profiles = await s3.getProfiles();
     if (!mounted) return;
     // Default the backend switch to whichever sync backend is actually
     // enabled; re-entering settings must not reset an explicit choice.

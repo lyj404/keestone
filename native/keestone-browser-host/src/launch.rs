@@ -1,5 +1,10 @@
 use std::io;
 use std::process::{Command, Stdio};
+#[cfg(not(target_os = "macos"))]
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 pub fn is_request(request: &[u8]) -> bool {
     let Ok(request) = serde_json::from_slice::<serde_json::Value>(request) else {
@@ -20,8 +25,34 @@ pub fn desktop() -> io::Result<()> {
         return Err(io::Error::other("Launch Services could not open KeeStone"));
     }
     #[cfg(not(target_os = "macos"))]
-    command.spawn()?;
+    check_startup(&mut command)?;
     Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn check_startup(command: &mut Command) -> io::Result<()> {
+    const STARTUP_WINDOW: Duration = Duration::from_millis(250);
+    const POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+    let mut child = command.spawn()?;
+    let deadline = Instant::now() + STARTUP_WINDOW;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            // A clean exit can mean the app handed off to an existing instance.
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(io::Error::other(format!(
+                    "KeeStone exited during startup: {status}"
+                )))
+            };
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(());
+        }
+        thread::sleep(remaining.min(POLL_INTERVAL));
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -67,6 +98,23 @@ mod tests {
             r#"{"method":"launchDesktop","version":1"#,
         ] {
             assert!(!is_request(request.as_bytes()), "{request}");
+        }
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn checks_immediate_desktop_exit_status() {
+        for code in [0, 127] {
+            #[cfg(target_os = "windows")]
+            let mut command = super::Command::new("cmd.exe");
+            #[cfg(target_os = "windows")]
+            command.args(["/D", "/C", &format!("exit /B {code}")]);
+            #[cfg(target_os = "linux")]
+            let mut command = super::Command::new("/bin/sh");
+            #[cfg(target_os = "linux")]
+            command.args(["-c", &format!("exit {code}")]);
+
+            assert_eq!(super::check_startup(&mut command).is_ok(), code == 0);
         }
     }
 }
