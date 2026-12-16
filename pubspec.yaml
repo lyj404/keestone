@@ -61,10 +61,11 @@ dependencies:
 
   webdav_client: ^1.2.2
   dio: ^5.9.0
-  dio_compatibility_layer: ^0.1.1
+  http: ^1.6.0
   ok_http: ^0.1.1
   cupertino_http: ^3.3.0
   win_http: ^0.2.3
+  socks_socket: ^2.1.0
   crypto: ^3.0.8
   pub_semver: ^2.2.1
   image_picker: ^1.2.3

@@ -199,16 +199,17 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   label: ButtonLabel(l10n.appUpdateReleasePage),
                 ),
               ),
-            ] else if (!updateState.isLoading && !_installing) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: () => ref.invalidate(appUpdateProvider),
-                  child: ButtonLabel(l10n.checkAppUpdate),
-                ),
-              ),
             ],
+            const SizedBox(height: 4),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: updateState.isLoading || _installing
+                    ? null
+                    : () => ref.invalidate(appUpdateProvider),
+                child: ButtonLabel(l10n.checkAppUpdate),
+              ),
+            ),
           ],
         ),
       ),

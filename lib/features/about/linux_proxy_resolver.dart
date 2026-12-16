@@ -1,9 +1,11 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
 final _resolver = _GioProxyResolver.tryLoad();
+final _pendingLookups = <Uri, Future<List<Uri>>>{};
 
 typedef _LookupProxy = Pointer<Pointer<Utf8>> Function(
   Pointer<Void> resolver,
@@ -12,11 +14,19 @@ typedef _LookupProxy = Pointer<Pointer<Utf8>> Function(
   Pointer<Void> error,
 );
 
-String findLinuxSystemProxy(Uri destination) {
-  final resolver = _resolver;
-  if (resolver == null) return HttpClient.findProxyFromEnvironment(destination);
-  return resolver.findProxy(destination);
+Future<List<Uri>> findLinuxSystemProxies(Uri destination) {
+  // The caller can time out while GIO is still blocked. Repeated checks for
+  // the same destination can share the outstanding native call.
+  return _pendingLookups.putIfAbsent(destination, () {
+    return Isolate.run(() => _lookupSystemProxies(destination))
+        .whenComplete(() {
+          _pendingLookups.remove(destination);
+        });
+  });
 }
+
+List<Uri> _lookupSystemProxies(Uri destination) =>
+    _resolver?.lookup(destination) ?? [Uri(scheme: 'direct')];
 
 class _GioProxyResolver {
   _GioProxyResolver(
@@ -58,12 +68,12 @@ class _GioProxyResolver {
     }
   }
 
-  String findProxy(Uri destination) {
+  List<Uri> lookup(Uri destination) {
     final resolver = _getDefault();
     // GIO supplies a direct-only dummy when no desktop resolver is installed.
     if (resolver == nullptr ||
         _getTypeName(resolver).toDartString() == 'GDummyProxyResolver') {
-      return HttpClient.findProxyFromEnvironment(destination);
+      return [Uri(scheme: 'direct')];
     }
     return using((arena) {
       final proxies = _lookup(
@@ -79,29 +89,14 @@ class _GioProxyResolver {
         );
       }
       try {
-        final routes = <String>[];
-        for (var index = 0; proxies[index] != nullptr; index++) {
-          final proxy = Uri.tryParse(proxies[index].toDartString());
-          if (proxy == null) continue;
-          if (proxy.scheme == 'direct') {
-            routes.add('DIRECT');
-          } else if (proxy.scheme == 'http' && proxy.host.isNotEmpty) {
-            final host = proxy.host.contains(':')
-                ? '[${proxy.host}]'
-                : proxy.host;
-            final credentials = proxy.userInfo.isEmpty
-                ? ''
-                : '${proxy.userInfo}@';
-            routes.add('PROXY $credentials$host:${proxy.port}');
-          }
-        }
+        final routes = [
+          for (var index = 0; proxies[index] != nullptr; index++)
+            Uri.parse(proxies[index].toDartString()),
+        ];
         if (routes.isEmpty) {
-          throw HttpException(
-            'No supported system proxy route',
-            uri: destination,
-          );
+          throw HttpException('No system proxy route', uri: destination);
         }
-        return routes.join('; ');
+        return routes;
       } finally {
         _free(proxies);
       }

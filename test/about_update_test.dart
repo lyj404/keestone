@@ -15,6 +15,8 @@ void main() {
   ) async {
     const locale = Locale('zh');
     final service = _UpdateService();
+    final nextUpdate = Completer<AppUpdate>();
+    var checks = 0;
     addTearDown(service.dispose);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 700);
@@ -29,7 +31,9 @@ void main() {
           ),
           appUpdateServiceProvider.overrideWithValue(service),
           appUpdateProvider.overrideWith(
-            (ref) async => const AppUpdate('v1.0.7', installer: 'installer'),
+            (ref) async => ++checks == 1
+                ? const AppUpdate('v1.0.7', installer: 'installer')
+                : nextUpdate.future,
           ),
         ],
         child: MaterialApp(
@@ -47,13 +51,16 @@ void main() {
     await tester.pumpAndSettle();
 
     final download = find.text('下载更新');
+    final check = find.widgetWithText(TextButton, '检查更新');
     final progress = find.byType(LinearProgressIndicator);
     expect(find.text('KeeStone 1.0.7 可用'), findsOneWidget);
     expect(find.text('查看 GitHub 发布页'), findsOneWidget);
+    expect(tester.widget<TextButton>(check).onPressed, isNotNull);
     await tester.tap(download);
     await tester.pump();
 
     expect(download, findsNothing);
+    expect(tester.widget<TextButton>(check).onPressed, isNull);
     expect(find.text('正在下载更新…'), findsOneWidget);
     expect(tester.widget<LinearProgressIndicator>(progress).value, isNull);
 
@@ -75,6 +82,15 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(download, findsOneWidget);
+
+    await tester.ensureVisible(check);
+    await tester.tap(check);
+    await tester.pump();
+    expect(tester.widget<TextButton>(check).onPressed, isNull);
+    nextUpdate.complete(const AppUpdate('v1.0.8', installer: 'installer'));
+    await tester.pumpAndSettle();
+    expect(find.text('KeeStone 1.0.8 可用'), findsOneWidget);
+    expect(tester.widget<TextButton>(check).onPressed, isNotNull);
     expect(tester.takeException(), isNull);
   });
 }
