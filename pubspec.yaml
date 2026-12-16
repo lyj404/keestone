@@ -1,7 +1,7 @@
 name: keestone
 description: "A KeePass-compatible password manager built with Flutter."
 publish_to: 'none'
-version: 1.0.5+27
+version: 1.0.6+27
 environment:
   sdk: ^3.13.0
 
@@ -61,6 +61,8 @@ dependencies:
 
   webdav_client: ^1.2.2
   dio: ^5.9.0
+  crypto: ^3.0.8
+  pub_semver: ^2.2.1
   image_picker: ^1.2.3
 
   # AES-GCM encryption for stored WebDAV passwords

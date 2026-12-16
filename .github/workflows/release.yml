@@ -173,7 +173,7 @@ jobs:
 
       - name: Build Flutter Windows app
         # Windows desktop has no --target-platform flag; arch comes from MSVC.
-        run: flutter build windows --release
+        run: flutter build windows --release "--dart-define=KEESTONE_RELEASE_TAG=$env:RELEASE_TAG"
 
       - name: Bundle native library
         shell: pwsh
@@ -321,7 +321,7 @@ jobs:
       - name: Build browser native host
         run: cargo build --release --locked --manifest-path native/keestone-browser-host/Cargo.toml
 
-      - run: flutter build linux --release
+      - run: flutter build linux --release "--dart-define=KEESTONE_RELEASE_TAG=$RELEASE_TAG"
 
       - name: Bundle native library
         run: |
@@ -463,7 +463,7 @@ jobs:
         run: cargo build --release --locked --target "${{ matrix.rust_target }}" --manifest-path native/keestone-browser-host/Cargo.toml
 
       - name: Build Flutter macOS app
-        run: flutter build macos --release
+        run: flutter build macos --release "--dart-define=KEESTONE_RELEASE_TAG=$RELEASE_TAG"
 
       - name: Verify app architecture and package ZIP and PKG
         run: |
@@ -610,7 +610,7 @@ jobs:
           mkdir -p ~/.gradle/init.d
           cp android/init.gradle.kts ~/.gradle/init.d/mirrors.init.gradle.kts
 
-      - run: flutter build apk --release --split-per-abi
+      - run: flutter build apk --release --split-per-abi "--dart-define=KEESTONE_RELEASE_TAG=$RELEASE_TAG"
 
       - name: Package
         run: |

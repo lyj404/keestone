@@ -902,6 +902,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get alreadyLatest => '已是最新版本';
 
   @override
+  String get checkAppUpdate => '检查更新';
+
+  @override
+  String get appUpdateCheckFailed => '无法检查更新，请重试。';
+
+  @override
+  String get downloadAppUpdate => '下载更新';
+
+  @override
+  String get installAppUpdate => '打开安装程序';
+
+  @override
+  String get installAppUpdateBody => '下载已通过校验。请在系统安装程序中继续。';
+
+  @override
+  String get installWindowsAppUpdateBody => '下载已通过校验。打开安装程序时，KeeStone 将退出。';
+
+  @override
+  String get saveBeforeAppUpdate => '请先保存数据库更改，再安装更新。';
+
+  @override
+  String get appUpdatePermissionRequired =>
+      '请在 Android 设置中允许 KeeStone 安装更新，然后重试。';
+
+  @override
+  String get appUpdateFailed => '无法准备或打开更新，请重试或前往发布页。';
+
+  @override
+  String get appUpdateReleasePage => '查看 GitHub 发布页';
+
+  @override
   String get licenses => '许可证';
 
   @override

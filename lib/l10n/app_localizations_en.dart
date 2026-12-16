@@ -924,6 +924,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get alreadyLatest => 'Already latest version';
 
   @override
+  String get checkAppUpdate => 'Check for updates';
+
+  @override
+  String get appUpdateCheckFailed => 'Could not check for updates. Try again.';
+
+  @override
+  String get downloadAppUpdate => 'Download update';
+
+  @override
+  String get installAppUpdate => 'Open installer';
+
+  @override
+  String get installAppUpdateBody =>
+      'The download has been verified. Continue in the system installer.';
+
+  @override
+  String get installWindowsAppUpdateBody =>
+      'The download has been verified. KeeStone will close when the installer opens.';
+
+  @override
+  String get saveBeforeAppUpdate =>
+      'Save your database changes before installing the update.';
+
+  @override
+  String get appUpdatePermissionRequired =>
+      'Allow KeeStone to install updates in Android settings, then try again.';
+
+  @override
+  String get appUpdateFailed =>
+      'Could not prepare or open the update. Try again or visit the release page.';
+
+  @override
+  String get appUpdateReleasePage => 'View release on GitHub';
+
+  @override
   String get licenses => 'Licenses';
 
   @override

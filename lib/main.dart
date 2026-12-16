@@ -16,6 +16,7 @@ import 'core/crypto/crypto_service.dart';
 import 'core/providers/auto_lock_provider.dart';
 import 'core/providers/global_container.dart';
 import 'core/providers/locale_provider.dart';
+import 'features/about/app_update_service.dart';
 import 'features/autofill/services/autofill_method_handler.dart';
 import 'features/autotype/providers/autotype_provider.dart';
 import 'features/autotype/services/autotype_native.dart';
@@ -146,6 +147,11 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
     });
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       windowManager.addListener(this);
+      if (Platform.isWindows) {
+        ref.listenManual(windowsInstallerOpenedProvider, (_, _) {
+          if (!_quitting) unawaited(_terminateApp());
+        });
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         unawaited(_setupAutoType());

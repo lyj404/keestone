@@ -16,6 +16,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
     private var autofillChannel: MethodChannel? = null
+    private var updateChannel: MethodChannel? = null
     private var unlockRequest: String? = null
 
     private fun receiveAutofillUnlock(intent: Intent) {
@@ -45,6 +46,8 @@ class MainActivity : FlutterFragmentActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         autofillChannel?.setMethodCallHandler(null)
         autofillChannel = null
+        updateChannel?.setMethodCallHandler(null)
+        updateChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -71,6 +74,18 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.keestone.keestone/update")
+        updateChannel?.setMethodCallHandler { call, result ->
+            if (call.method != "installApk") {
+                result.notImplemented()
+            } else {
+                try {
+                    result.success(openUpdateInstaller(this, call.arguments as? String))
+                } catch (error: Exception) {
+                    result.error("update_install_failed", error.message, null)
+                }
+            }
+        }
         autofillChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.keestone.keestone/autofill")
         autofillChannel?.setMethodCallHandler { call, result ->
             when (call.method) {

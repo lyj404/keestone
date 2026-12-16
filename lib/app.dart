@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import 'core/providers/theme_provider.dart';
 import 'core/utils/clipboard_utils.dart';
 import 'core/utils/logger.dart';
 import 'core/utils/window_title_bar.dart';
+import 'features/about/app_update_service.dart';
 import 'features/browser_integration/browser_integration_provider.dart';
 import 'features/database/providers/database_provider.dart';
 import 'features/explorer/providers/explorer_provider.dart';
@@ -44,11 +46,37 @@ class _KeeStoneAppState extends ConsumerState<KeeStoneApp>
     // Initialize notifications on first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       NotificationService().init();
+      if (mounted && kReleaseMode && supportsAppUpdates) {
+        unawaited(_checkForAppUpdate());
+      }
       if (mounted &&
           (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
         unawaited(ref.read(browserIntegrationProvider.notifier).initialize());
       }
     });
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final AppUpdate? update;
+    try {
+      update = await ref.read(appUpdateProvider.future);
+    } catch (_) {
+      return;
+    }
+    final context = rootNavigatorKey.currentContext;
+    if (!mounted || context == null || !context.mounted || update == null) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text('${l10n.newVersionAvailable} · ${update.version}'),
+        action: SnackBarAction(
+          label: l10n.update,
+          onPressed: () => ref.read(appRouterProvider).push('/about'),
+        ),
+      ),
+    );
   }
 
   @override

@@ -1,108 +1,94 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/external_url_service.dart';
 import '../../../core/widgets/button_label.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../database/providers/database_provider.dart';
+import '../app_update_service.dart';
 
-class AboutScreen extends StatefulWidget {
+class AboutScreen extends ConsumerStatefulWidget {
   const AboutScreen({super.key});
 
   @override
-  State<AboutScreen> createState() => _AboutScreenState();
+  ConsumerState<AboutScreen> createState() => _AboutScreenState();
 }
 
-class _AboutScreenState extends State<AboutScreen> {
+class _AboutScreenState extends ConsumerState<AboutScreen> {
   static const String _appName = 'KeeStone';
   static const String _githubUrl = 'https://github.com/lyj404/keestone';
   static const String _issuesUrl = 'https://github.com/lyj404/keestone/issues';
   static const String _licenseUrl =
       'https://github.com/lyj404/keestone/blob/main/LICENSE';
-  static const String _releasesApiUrl =
-      'https://api.github.com/repos/lyj404/keestone/releases/latest';
+  bool _installing = false;
+  double? _progress;
 
-  String _version = '';
-  String _buildNumber = '';
-  String? _latestVersion;
-  bool _isChecking = false;
-  bool _hasChecked = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadVersion();
-    _checkForUpdates();
-  }
-
-  Future<void> _loadVersion() async {
-    final yaml = await rootBundle.loadString('pubspec.yaml');
-    final match = RegExp(r'version:\s*(\d+\.\d+\.\d+)\+(\d+)').firstMatch(yaml);
-    if (match != null && mounted) {
-      setState(() {
-        _version = match.group(1)!;
-        _buildNumber = match.group(2)!;
-      });
-    }
-  }
-
-  Future<void> _checkForUpdates() async {
-    if (!mounted) return;
+  Future<void> _install(AppUpdate update) async {
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
-      _isChecking = true;
+      _installing = true;
+      _progress = null;
     });
-
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 5);
     try {
-      final request = await client.getUrl(Uri.parse(_releasesApiUrl));
-      final response = await request.close();
-
-      if (response.statusCode == 200) {
-        final json = await response.transform(utf8.decoder).join();
-        final data = Map<String, dynamic>.from(
-          (jsonDecode(json) as Map<String, dynamic>),
-        );
-        final tagName = data['tag_name'] as String?;
-        if (tagName != null && mounted) {
-          final version = tagName.startsWith('v')
-              ? tagName.substring(1)
-              : tagName;
-          setState(() {
-            _latestVersion = version;
-            _hasChecked = true;
-          });
-        }
+      final result = await ref
+          .read(appUpdateServiceProvider)
+          .install(
+            update,
+            onProgress: (received, total) {
+              if (mounted && total > 0) {
+                setState(() => _progress = (received / total).clamp(0.0, 1.0));
+              }
+            },
+            confirmInstall: () async {
+              if (!mounted) return false;
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(l10n.installAppUpdate),
+                  content: Text(
+                    Platform.isWindows
+                        ? l10n.installWindowsAppUpdateBody
+                        : l10n.installAppUpdateBody,
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: Text(l10n.cancel),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: Text(l10n.installAppUpdate),
+                    ),
+                  ],
+                ),
+              );
+              if (!mounted || confirmed != true) return false;
+              if (ref.read(isDirtyProvider)) {
+                _showMessage(l10n.saveBeforeAppUpdate);
+                return false;
+              }
+              return true;
+            },
+          );
+      if (mounted && result == InstallResult.permissionRequired) {
+        _showMessage(l10n.appUpdatePermissionRequired);
       }
-    } catch (e) {
-      // 忽略网络错误
+      if (mounted && Platform.isWindows && result == InstallResult.launched) {
+        ref.read(windowsInstallerOpenedProvider.notifier).state++;
+      }
+    } catch (_) {
+      if (mounted) _showMessage(l10n.appUpdateFailed);
     } finally {
-      client.close();
-      if (mounted) {
-        setState(() {
-          _isChecking = false;
-        });
-      }
+      if (mounted) setState(() => _installing = false);
     }
   }
 
-  bool _isNewVersionAvailable() {
-    if (_latestVersion == null) return false;
-    return _compareVersions(_latestVersion!, _version) > 0;
-  }
-
-  int _compareVersions(String v1, String v2) {
-    final parts1 = v1.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    final parts2 = v2.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-
-    for (var i = 0; i < 3; i++) {
-      final p1 = i < parts1.length ? parts1[i] : 0;
-      final p2 = i < parts2.length ? parts2[i] : 0;
-      if (p1 != p2) return p1.compareTo(p2);
-    }
-    return 0;
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _openUrl(BuildContext context, String url) async {
@@ -126,7 +112,11 @@ class _AboutScreenState extends State<AboutScreen> {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final hasUpdate = _isNewVersionAvailable();
+    final installed = ref.watch(installedVersionProvider).value;
+    final updateState = supportsAppUpdates
+        ? ref.watch(appUpdateProvider)
+        : null;
+    final update = updateState?.value;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.about)),
@@ -163,7 +153,7 @@ class _AboutScreenState extends State<AboutScreen> {
                 const SizedBox(height: 8),
                 // Version
                 Text(
-                  '${l10n.version}: $_version',
+                  '${l10n.version}: ${installed?.version ?? ''}',
                   style: textTheme.bodyLarge?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -171,64 +161,47 @@ class _AboutScreenState extends State<AboutScreen> {
                 const SizedBox(height: 4),
                 // Build Number
                 Text(
-                  '${l10n.build}: $_buildNumber',
+                  '${l10n.build}: ${installed?.build ?? ''}',
                   style: textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Update Status
-                if (_isChecking)
-                  const CircularProgressIndicator()
-                else if (hasUpdate) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
+                if (updateState != null) ...[
+                  if (updateState.isLoading)
+                    const CircularProgressIndicator()
+                  else if (updateState.hasError)
+                    Text(l10n.appUpdateCheckFailed)
+                  else if (update != null) ...[
+                    Text(
+                      '${l10n.newVersionAvailable} · ${update.version}',
+                      style: textTheme.titleMedium,
                     ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${l10n.newVersionAvailable}: $_latestVersion',
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
+                    const SizedBox(height: 12),
+                    if (_installing) ...[
+                      LinearProgressIndicator(value: _progress),
+                      const SizedBox(height: 12),
+                    ],
+                    if (update.installer != null)
+                      FilledButton.icon(
+                        onPressed: _installing ? null : () => _install(update),
+                        icon: const Icon(Icons.system_update_rounded),
+                        label: ButtonLabel(l10n.downloadAppUpdate),
                       ),
+                    TextButton(
+                      onPressed: () =>
+                          _openUrl(context, update.releasePage.toString()),
+                      child: ButtonLabel(l10n.appUpdateReleasePage),
                     ),
+                  ] else
+                    Text(l10n.alreadyLatest),
+                  TextButton(
+                    onPressed: updateState.isLoading || _installing
+                        ? null
+                        : () => ref.invalidate(appUpdateProvider),
+                    child: ButtonLabel(l10n.checkAppUpdate),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () =>
-                        _openUrl(context, '$_githubUrl/releases/latest'),
-                    icon: const Icon(Icons.system_update_rounded, size: 18),
-                    label: ButtonLabel(l10n.update),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ),
-                ] else if (_hasChecked)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      l10n.alreadyLatest,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSecondaryContainer,
-                      ),
-                    ),
-                  ),
+                ],
                 const SizedBox(height: 32),
                 // Description
                 Card(

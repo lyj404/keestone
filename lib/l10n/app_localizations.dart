@@ -1789,6 +1789,66 @@ abstract class AppLocalizations {
   /// **'已是最新版本'**
   String get alreadyLatest;
 
+  /// No description provided for @checkAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新'**
+  String get checkAppUpdate;
+
+  /// No description provided for @appUpdateCheckFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法检查更新，请重试。'**
+  String get appUpdateCheckFailed;
+
+  /// No description provided for @downloadAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载更新'**
+  String get downloadAppUpdate;
+
+  /// No description provided for @installAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开安装程序'**
+  String get installAppUpdate;
+
+  /// No description provided for @installAppUpdateBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载已通过校验。请在系统安装程序中继续。'**
+  String get installAppUpdateBody;
+
+  /// No description provided for @installWindowsAppUpdateBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载已通过校验。打开安装程序时，KeeStone 将退出。'**
+  String get installWindowsAppUpdateBody;
+
+  /// No description provided for @saveBeforeAppUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先保存数据库更改，再安装更新。'**
+  String get saveBeforeAppUpdate;
+
+  /// No description provided for @appUpdatePermissionRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在 Android 设置中允许 KeeStone 安装更新，然后重试。'**
+  String get appUpdatePermissionRequired;
+
+  /// No description provided for @appUpdateFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法准备或打开更新，请重试或前往发布页。'**
+  String get appUpdateFailed;
+
+  /// No description provided for @appUpdateReleasePage.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看 GitHub 发布页'**
+  String get appUpdateReleasePage;
+
   /// No description provided for @licenses.
   ///
   /// In zh, this message translates to:

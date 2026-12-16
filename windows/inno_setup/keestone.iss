@@ -72,6 +72,9 @@ Name: "{autodesktop}\{#APP_NAME}"; Filename: "{app}\{#APP_EXE_NAME}"; Tasks: des
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\register-browser-host.ps1"" -Uninstall"; Flags: runhidden; RunOnceId: "UnregisterKeeStoneBrowserHost"
 
+[UninstallDelete]
+Type: files; Name: "{app}\keestone-installed"
+
 [Run]
 Filename: "{app}\{#APP_EXE_NAME}"; Description: "{cm:LaunchProgram,{#StringChange(APP_NAME, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
@@ -87,5 +90,7 @@ begin
       ExpandConstant('{app}\register-browser-host.ps1') + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
       RaiseException('Could not register the KeeStone browser host.');
+    if not SaveStringToFile(ExpandConstant('{app}\keestone-installed'), 'KeeStone Setup', False) then
+      RaiseException('Could not identify the KeeStone installation.');
   end;
 end;
