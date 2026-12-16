@@ -190,15 +190,10 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
     final service = ref.read(databaseServiceProvider);
     final isRecycleBin = ref.watch(isRecycleBinProvider);
     final isOpenedFromCloud = ref.watch(openedFromCloudProvider);
-    // A local database can also be uploaded once WebDAV is configured and
-    // enabled, by linking it to the active profile. The sync-up affordance is
-    // therefore shown whenever cloud is already active OR a profile is ready.
-    // Only the enabled flag matters here; watching the whole config would
-    // rebuild the explorer whenever any WebDAV profile field changes.
-    final webDavEnabled = ref.watch(
-      webDavConfigProvider.select((v) => v.asData?.value?.enabled ?? false),
+    final syncBackendEnabled = ref.watch(
+      activeSyncBackendEnabledProvider.select((state) => state.value ?? false),
     );
-    final canSyncToCloud = isOpenedFromCloud || webDavEnabled;
+    final canSyncToCloud = isOpenedFromCloud || syncBackendEnabled;
     final isDirty = ref.watch(isDirtyProvider);
     final isSaving = ref.watch(isSavingProvider);
     final selectedEntry = ref.watch(selectedEntryProvider);

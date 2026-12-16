@@ -9,6 +9,11 @@ import 'package:keestone/features/database/providers/database_provider.dart';
 import 'package:keestone/features/explorer/providers/explorer_provider.dart';
 import 'package:keestone/features/explorer/screens/explorer_screen.dart';
 import 'package:keestone/features/settings/providers/settings_provider.dart';
+import 'package:keestone/features/sync/data/git_config.dart';
+import 'package:keestone/features/sync/data/git_settings_service.dart';
+import 'package:keestone/features/sync/data/s3_config.dart';
+import 'package:keestone/features/sync/data/s3_settings_service.dart';
+import 'package:keestone/features/sync/providers/sync_provider.dart';
 import 'package:keestone/l10n/app_localizations.dart';
 import 'package:kpasslib/kpasslib.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,11 +28,29 @@ class _OpenDatabaseNotifier extends DatabaseNotifier {
   }
 }
 
+class _GitSettings extends GitSettingsService {
+  GitSyncConfig? config;
+
+  @override
+  Future<GitSyncConfig?> getConfigById(String? profileId) async => config;
+}
+
+class _S3Settings extends S3SettingsService {
+  S3SyncConfig? config;
+
+  @override
+  Future<S3SyncConfig?> getConfigById(String? profileId) async => config;
+}
+
 void main() {
   late Directory directory;
   late DatabaseService service;
+  late _GitSettings git;
+  late _S3Settings s3;
 
   setUp(() async {
+    git = _GitSettings();
+    s3 = _S3Settings();
     directory = await Directory.systemTemp.createTemp('keestone_selection_');
     service = DatabaseService();
     final database = await service.createDatabase(
@@ -64,6 +87,8 @@ void main() {
             (ref) => _OpenDatabaseNotifier(ref, service.db!),
           ),
           webDavConfigProvider.overrideWith((_) async => null),
+          gitSettingsServiceProvider.overrideWithValue(git),
+          s3SettingsServiceProvider.overrideWithValue(s3),
         ],
         child: const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -128,6 +153,40 @@ void main() {
 
   for (final wide in [true, false]) {
     final layout = wide ? 'wide' : 'narrow';
+    testWidgets('$layout explorer shows cloud upload for an enabled backend', (
+      tester,
+    ) async {
+      await openExplorer(tester, wide ? 1100 : 380);
+      final upload = wide
+          ? find.byTooltip('Sync to Cloud')
+          : find.text('Sync to Cloud');
+      if (!wide) await tap(tester, find.byTooltip('More'));
+      expect(upload, findsNothing);
+      if (!wide) {
+        Navigator.of(tester.element(find.text('Select'))).pop();
+        await tester.pumpAndSettle();
+      }
+
+      if (wide) {
+        git.config = const GitSyncConfig(
+          id: 'git_test',
+          name: 'Gitee',
+          provider: 'gitee',
+          enabled: true,
+        );
+      } else {
+        s3.config = const S3SyncConfig(
+          id: 's3_test',
+          name: 'S3',
+          enabled: true,
+        );
+      }
+      ProviderScope.containerOf(tester.element(find.byType(ExplorerScreen)))
+          .invalidate(activeSyncBackendEnabledProvider);
+      await tester.pumpAndSettle();
+      if (!wide) await tap(tester, find.byTooltip('More'));
+      expect(upload, findsOneWidget);
+    });
 
     testWidgets('$layout explorer can filter by tags beyond the viewport', (
       tester,

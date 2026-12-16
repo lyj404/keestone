@@ -541,7 +541,7 @@ class _MobileToolsPanel extends StatelessWidget {
             const SizedBox(height: 16),
             _ToolsSection(
               brightness: brightness,
-              title: l10n.webdavSync,
+              title: l10n.sync,
               children: [
                 _ToolTile(
                   icon: Icons.cloud_upload_rounded,

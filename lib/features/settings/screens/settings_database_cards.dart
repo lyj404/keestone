@@ -369,9 +369,8 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
       }
       _selectedProfileId = profileId;
       await _loadConfig();
-      ref.invalidate(webDavConfigProvider);
-      ref.invalidate(webDavProfilesStateProvider);
       if (!mounted) return;
+      _invalidateSyncSettings();
       log.i('[WebDAV] Save completed, profiles=${_profiles.length}');
       if (_profiles.isEmpty) {
         log.e(
@@ -425,8 +424,7 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
         _connectionOk = null;
         _connectionError = null;
       });
-      ref.invalidate(webDavConfigProvider);
-      ref.invalidate(webDavProfilesStateProvider);
+      _invalidateSyncSettings();
     } catch (e, st) {
       log.e('Failed to select profile', error: e, stackTrace: st);
       if (mounted) {
@@ -448,8 +446,7 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
       );
       await ref.read(webDavSettingsServiceProvider).saveConfig(profile);
       await _loadConfig();
-      ref.invalidate(webDavConfigProvider);
-      ref.invalidate(webDavProfilesStateProvider);
+      if (mounted) _invalidateSyncSettings();
     } catch (e, st) {
       log.e('Failed to create profile', error: e, stackTrace: st);
       if (mounted) {
@@ -489,8 +486,7 @@ extension _SettingsDatabaseCards on _SettingsScreenState {
     try {
       await ref.read(webDavSettingsServiceProvider).deleteProfile(profile.id);
       await _loadConfig();
-      ref.invalidate(webDavConfigProvider);
-      ref.invalidate(webDavProfilesStateProvider);
+      if (mounted) _invalidateSyncSettings();
     } catch (e, st) {
       log.e('Failed to delete profile', error: e, stackTrace: st);
       if (mounted) {

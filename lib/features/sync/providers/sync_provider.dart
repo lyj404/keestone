@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../settings/data/webdav_config.dart';
+import '../../settings/providers/settings_provider.dart';
 import '../data/git_config.dart';
 import '../data/s3_config.dart';
 import '../data/s3_settings_service.dart';
@@ -31,6 +32,19 @@ final s3SyncServiceProvider = Provider<S3SyncService>((ref) {
 });
 
 final syncStateProvider = StateProvider<SyncState>((ref) => SyncState.idle);
+
+final activeSyncBackendEnabledProvider = FutureProvider<bool>((ref) async {
+  final git = ref.watch(gitSettingsServiceProvider);
+  final s3 = ref.watch(s3SettingsServiceProvider);
+  final webdav = ref.watch(webDavConfigProvider.future);
+  final backend = await resolveSyncBackend(
+    git.getConfigById,
+    s3.getConfigById,
+    (_) => webdav,
+    null,
+  );
+  return backend.hasEnabled;
+});
 
 /// The sync backend resolved for a profile id (or null = auto). Shared by
 /// every sync entry point so they cannot disagree about which backend to

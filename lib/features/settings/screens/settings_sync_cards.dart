@@ -208,20 +208,18 @@ extension _SettingsSyncCards on _SettingsScreenState {
     );
   }
 
-  GitSyncConfig _gitConfigFromForm({bool enabled = true}) => GitSyncConfig(
-    id: _selectedGitProfileId ?? _generateGitProfileId(),
+  GitSyncConfig _gitConfigFromForm(String profileId) => GitSyncConfig(
+    id: profileId,
     name: 'Git',
     provider: _gitProvider,
     repoUrl: _gitRepoController.text.trim(),
     gistId: _gitGistId ?? '',
     token: _gitTokenController.text,
     remoteFilename: _gitFileController.text.trim(),
-    enabled: enabled,
+    enabled: true,
   );
 
-  /// Persists the form, merging it into the stored profile instead of
-  /// replacing it: the gistId (and anything else the form does not edit)
-  /// survives, so saving settings can never orphan an existing snippet.
+  /// Enables the Git profile and preserves its existing gist or snippet ID.
   Future<void> _saveGit() async {
     log.i('[GitSync] Save button clicked');
     try {
@@ -230,20 +228,13 @@ extension _SettingsSyncCards on _SettingsScreenState {
       final existing = await ref
           .read(gitSettingsServiceProvider)
           .getConfigById(profileId);
-      final config = _gitConfigFromForm(enabled: existing?.enabled ?? true)
-          .copyWith(
-            id: profileId,
-            // The form has no gistId field; keep the stored one.
-            gistId: existing?.gistId ?? '',
-          );
+      final config = _gitConfigFromForm(profileId)
+          .copyWith(gistId: existing?.gistId ?? '');
       await ref.read(gitSettingsServiceProvider).saveConfig(config);
-      if (config.enabled) {
-        // The sync backends are mutually exclusive: enabling Git disables
-        // WebDAV and S3 so no entry point can ever pick the wrong one.
-        await _disableAllWebDavProfiles();
-        await _disableAllS3Profiles();
-      }
+      await _disableAllWebDavProfiles();
+      await _disableAllS3Profiles();
       if (!mounted) return;
+      _invalidateSyncSettings();
       await _loadConfig();
       if (!mounted) return;
       _selectedGitProfileId = profileId;
@@ -470,7 +461,7 @@ extension _SettingsSyncCards on _SettingsScreenState {
     ];
   }
 
-  S3SyncConfig _s3ConfigFromForm({bool enabled = true}) => S3SyncConfig(
+  S3SyncConfig _s3ConfigFromForm() => S3SyncConfig(
     id: _selectedS3ProfileId ?? _generateS3ProfileId(),
     name: 'S3',
     endpoint: _s3EndpointController.text.trim(),
@@ -482,7 +473,7 @@ extension _SettingsSyncCards on _SettingsScreenState {
     remotePath: _s3PathController.text.trim(),
     remoteFilename: _s3FileController.text.trim(),
     usePathStyle: _s3PathStyle,
-    enabled: enabled,
+    enabled: true,
   );
 
   Future<bool> _confirmInsecureS3() async {
@@ -561,28 +552,19 @@ extension _SettingsSyncCards on _SettingsScreenState {
     return errorKey;
   }
 
-  /// Persists the form, merging it into the stored profile so secrets the
-  /// form does not edit survive a save.
+  /// Enables the S3 profile and disables the other sync backends.
   Future<void> _saveS3() async {
     log.i('[S3Sync] Save button clicked');
     try {
       if (!_formKey.currentState!.validate()) return;
       if (!await _confirmInsecureS3() || !mounted) return;
       final profileId = _selectedS3ProfileId ?? _generateS3ProfileId();
-      final existing = await ref
-          .read(s3SettingsServiceProvider)
-          .getConfigById(profileId);
-      final config = _s3ConfigFromForm(enabled: existing?.enabled ?? true)
-          .copyWith(id: profileId);
+      final config = _s3ConfigFromForm().copyWith(id: profileId);
       await ref.read(s3SettingsServiceProvider).saveConfig(config);
-      if (config.enabled) {
-        // The three sync backends are mutually exclusive: enabling S3
-        // disables WebDAV and Git so no entry point can ever pick the
-        // wrong one.
-        await _disableAllWebDavProfiles();
-        await _disableGitProfiles();
-      }
+      await _disableAllWebDavProfiles();
+      await _disableGitProfiles();
       if (!mounted) return;
+      _invalidateSyncSettings();
       await _loadConfig();
       if (!mounted) return;
       _selectedS3ProfileId = profileId;
@@ -636,6 +618,12 @@ extension _SettingsSyncCards on _SettingsScreenState {
 
   String _generateS3ProfileId() {
     return 's3_${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  void _invalidateSyncSettings() {
+    ref.invalidate(webDavConfigProvider);
+    ref.invalidate(webDavProfilesStateProvider);
+    ref.invalidate(activeSyncBackendEnabledProvider);
   }
 
   Widget _webdavToggleCard(Brightness brightness, AppLocalizations l10n) {
