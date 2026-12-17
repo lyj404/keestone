@@ -182,10 +182,23 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
               _buildDownloadStatus(context),
             ] else if (update != null && update.installer != null) ...[
               const SizedBox(height: 12),
-              FilledButton.icon(
+              FilledButton(
                 onPressed: () => _install(update),
-                icon: const Icon(Icons.download_rounded),
-                label: ButtonLabel(l10n.downloadAppUpdate),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(64, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 10,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    const Icon(Icons.download_rounded, size: 18),
+                    Flexible(child: ButtonLabel(l10n.downloadAppUpdate)),
+                  ],
+                ),
               ),
             ],
             if (update != null) ...[
