@@ -149,6 +149,57 @@ void main() {
       },
     );
 
+    for (final version in [(3, 1), (4, 1)]) {
+      test(
+        'opens KDBX $version without keeping parser buffers in its header',
+        () async {
+          const password = 'test-password';
+          final original = KdbxDatabase.create(
+            credentials: KdbxCredentials(
+              password: ProtectedData.fromString(password),
+            ),
+            name: 'Test vault',
+          );
+          original.header.version = version;
+          final entry = original.createEntry(parent: original.root);
+          entry.fields['Password'] = KdbxTextField.fromText(
+            text: 'saved-secret',
+            protected: true,
+          );
+          final attachment = Uint8List.fromList(
+            List.generate(4096, (i) => i % 256),
+          );
+          entry.binaries['example.bin'] = original.binaries.add(
+            PlainBinary(data: attachment, compressed: true),
+          );
+          await File(databasePath).writeAsBytes(await original.save());
+
+          final opened = await service.openFile(databasePath, password);
+          final header = opened.header;
+          for (final field in [
+            header.masterSeed,
+            header.transformSeed,
+            header.encryptionIV,
+            header.protectedStreamKey,
+            header.streamStartBytes,
+          ].nonNulls) {
+            expect(field.buffer.lengthInBytes, field.lengthInBytes);
+          }
+
+          final reopened = await KdbxDatabase.fromBytes(
+            data: await service.saveToBytes(),
+            credentials: KdbxCredentials(
+              password: ProtectedData.fromString(password),
+            ),
+          );
+          final saved = reopened.root.entries.single;
+          expect(saved.fields['Password']?.text, 'saved-secret');
+          final binaryRef = saved.binaries['example.bin']!;
+          expect(reopened.binaries.getByRef(binaryRef)?.data, attachment);
+        },
+      );
+    }
+
     test(
       'reopens a saved Proton import from disk and after a WebDAV round trip',
       () async {

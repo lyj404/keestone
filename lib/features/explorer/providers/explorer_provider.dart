@@ -7,7 +7,7 @@ import '../../favorite/data/favorite_service.dart';
 
 final currentGroupPathProvider = StateProvider<String>((ref) => '');
 
-final currentGroupProvider = Provider<KdbxGroup?>((ref) {
+final currentGroupProvider = Provider.autoDispose<KdbxGroup?>((ref) {
   final db = ref.watch(databaseProvider).value;
   if (db == null) return null;
   ref.watch(explorerListRevisionProvider);
@@ -20,7 +20,7 @@ final currentGroupProvider = Provider<KdbxGroup?>((ref) {
 final selectedTagProvider = StateProvider<String?>((ref) => null);
 
 /// All unique tags across the entire database, sorted alphabetically.
-final allTagsProvider = Provider<List<String>>((ref) {
+final allTagsProvider = Provider.autoDispose<List<String>>((ref) {
   final db = ref.watch(databaseProvider).value;
   if (db == null) return [];
   final service = ref.read(databaseServiceProvider);
@@ -32,7 +32,7 @@ final allTagsProvider = Provider<List<String>>((ref) {
 final isSavingProvider = StateProvider<bool>((ref) => false);
 
 /// Whether the current group is the recycle bin.
-final isRecycleBinProvider = Provider<bool>((ref) {
+final isRecycleBinProvider = Provider.autoDispose<bool>((ref) {
   final group = ref.watch(currentGroupProvider);
   if (group == null) return false;
   final db = ref.watch(databaseProvider).value;
@@ -43,7 +43,7 @@ final isRecycleBinProvider = Provider<bool>((ref) {
 });
 
 /// Entries for the current group, filtered by the selected tag.
-final entriesProvider = Provider<List<KdbxEntry>>((ref) {
+final entriesProvider = Provider.autoDispose<List<KdbxEntry>>((ref) {
   final group = ref.watch(currentGroupProvider);
   final selectedTag = ref.watch(selectedTagProvider);
   final sortOption = ref.watch(entrySortOptionProvider);

@@ -20,7 +20,7 @@ import '../../../core/providers/expiration_reminder_provider.dart';
 import '../../autofill/providers/autofill_provider.dart';
 import '../../autofill/services/autofill_snapshot_service.dart';
 import '../../explorer/providers/explorer_provider.dart'
-    show activeEntryProvider;
+    show activeEntryProvider, selectedEntriesProvider, selectedEntryProvider;
 import '../../settings/data/webdav_config.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../sync/data/git_config.dart';
@@ -839,6 +839,8 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     // Dropping the reference stops copy shortcuts from reading fields of a
     // closed (locked) database.
     _ref.read(activeEntryProvider.notifier).state = null;
+    _ref.invalidate(selectedEntryProvider);
+    _ref.invalidate(selectedEntriesProvider);
     _ref.read(openedFromCloudProvider.notifier).state = false;
     _ref.read(syncStateProvider.notifier).state = SyncState.idle;
     final cleanup =

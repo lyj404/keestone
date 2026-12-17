@@ -1,8 +1,8 @@
 part of 'explorer_screen.dart';
 
 class _AddEntrySheet extends ConsumerStatefulWidget {
-  final KdbxGroup group;
-  const _AddEntrySheet({required this.group});
+  final KdbxUuid groupUuid;
+  const _AddEntrySheet({required this.groupUuid});
 
   @override
   ConsumerState<_AddEntrySheet> createState() => _AddEntrySheetState();
@@ -21,7 +21,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
   bool _obscure = true;
   bool _showTitleError = false;
   bool _addingAttachment = false;
-  late final KdbxDatabase? _openedDatabase;
+  KdbxDatabase? _openedDatabase;
 
   /// Chosen template (null = plain login form). Standard fields still map to
   /// Title/UserName/…; template-only fields go to the custom-field controllers.
@@ -36,6 +36,9 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
 
   @override
   void dispose() {
+    // A platform text-input connection can outlive the sheet during dismissal.
+    _attachments.clear();
+    _openedDatabase = null;
     _titleCtrl.dispose();
     _titleFocusNode.dispose();
     _usernameCtrl.dispose();
@@ -477,7 +480,7 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
 
     final service = ref.read(databaseServiceProvider);
     final db = service.db;
-    final group = db?.getGroup(uuid: widget.group.uuid);
+    final group = db?.getGroup(uuid: widget.groupUuid);
     if (db == null || !identical(db, _openedDatabase) || group == null) {
       showToast(context, l10n.entryGroupUnavailable, isError: true);
       return;

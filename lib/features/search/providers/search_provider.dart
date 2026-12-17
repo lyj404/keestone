@@ -12,7 +12,7 @@ final searchQueryProvider = StateProvider<String>((ref) => '');
 /// user scrolls further (re-query with a more specific term).
 const searchResultLimit = 200;
 
-final searchResultsProvider = Provider<List<SearchResult>>((ref) {
+final searchResultsProvider = Provider.autoDispose<List<SearchResult>>((ref) {
   final query = ref.watch(searchQueryProvider);
   // Re-run after database swaps (open/reload/cloud sync) and after any
   // mutation (add/edit/delete) so results stay in sync with current state.

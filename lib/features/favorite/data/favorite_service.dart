@@ -60,7 +60,7 @@ bool togglePin(WidgetRef ref, KdbxEntry entry) {
 
 /// Favorites across the open vault, excluding the recycle bin. Rebuilt when
 /// the explorer revision changes (which [toggleFavorite] always bumps).
-final favoritesProvider = Provider<List<KdbxEntry>>((ref) {
+final favoritesProvider = Provider.autoDispose<List<KdbxEntry>>((ref) {
   final db = ref.watch(databaseProvider).value;
   if (db == null) return [];
   ref.watch(explorerListRevisionProvider);

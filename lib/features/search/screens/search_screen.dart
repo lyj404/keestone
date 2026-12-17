@@ -27,15 +27,14 @@ class SearchScreen extends ConsumerStatefulWidget {
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _searchCtrl = TextEditingController();
   final _keyboardFocusNode = FocusNode();
-  Timer? _debounce;
   KdbxEntry? _selectedEntry;
-  late final StateController<String> _searchQueryController;
+  late final _SearchInput _searchInput;
   late final DatabaseService _databaseService;
 
   @override
   void initState() {
     super.initState();
-    _searchQueryController = ref.read(searchQueryProvider.notifier);
+    _searchInput = _SearchInput(ref.read(searchQueryProvider.notifier));
     _databaseService = ref.read(databaseServiceProvider);
   }
 
@@ -48,14 +47,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     // Deferred: modifying a provider synchronously inside dispose is
     // forbidden while the widget tree is being finalized (Riverpod debug
     // assert), so the reset runs after the current build phase ends.
-    final queryController = _searchQueryController;
+    final queryController = _searchInput.queryController;
     final databaseService = _databaseService;
-    _debounce?.cancel();
+    _searchInput.cancel();
+    _selectedEntry = null;
     Future.microtask(() {
       queryController.state = '';
       databaseService.clearSearchIndex();
     });
     _searchCtrl.dispose();
+    // Focus installs a callback that captures the visible search results.
+    _keyboardFocusNode.onKeyEvent = null;
     _keyboardFocusNode.dispose();
     super.dispose();
   }
@@ -88,12 +90,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             filled: false,
             contentPadding: const EdgeInsets.symmetric(vertical: 8),
           ),
-          onChanged: (v) {
-            _debounce?.cancel();
-            _debounce = Timer(AppConstants.searchDebounceDelay, () {
-              ref.read(searchQueryProvider.notifier).state = v;
-            });
-          },
+          onChanged: _searchInput.onChanged,
         ),
       ),
       body: _searchCtrl.text.isEmpty
@@ -175,5 +172,26 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ),
             ),
     );
+  }
+}
+
+// The platform input connection can keep the callback alive after dismissal.
+// Keep its receiver independent of the search page and its results.
+class _SearchInput {
+  _SearchInput(this.queryController);
+
+  final StateController<String> queryController;
+  Timer? _debounce;
+
+  void onChanged(String value) {
+    cancel();
+    _debounce = Timer(AppConstants.searchDebounceDelay, () {
+      queryController.state = value;
+    });
+  }
+
+  void cancel() {
+    _debounce?.cancel();
+    _debounce = null;
   }
 }

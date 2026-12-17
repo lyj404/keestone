@@ -331,6 +331,7 @@ class DatabaseService {
           data: bytes,
           credentials: credentials,
         );
+        _detachHeaderByteViews(db.header);
         return (backend, db);
       } catch (error, stackTrace) {
         return (backend, AsyncError(error, stackTrace));
@@ -349,6 +350,24 @@ class DatabaseService {
     }
     log.i('$details result=ok');
     return result as KdbxDatabase;
+  }
+
+  // kpasslib parses these fields as views. Copy only the fields whose buffers
+  // extend beyond the field so the encoded vault and decoded payload can be
+  // collected while the parsed database stays open.
+  static void _detachHeaderByteViews(KdbxHeader header) {
+    Uint8List? detach(Uint8List? field) {
+      if (field == null || field.buffer.lengthInBytes == field.lengthInBytes) {
+        return field;
+      }
+      return Uint8List.fromList(field);
+    }
+
+    header.masterSeed = detach(header.masterSeed);
+    header.transformSeed = detach(header.transformSeed);
+    header.encryptionIV = detach(header.encryptionIV);
+    header.protectedStreamKey = detach(header.protectedStreamKey);
+    header.streamStartBytes = detach(header.streamStartBytes);
   }
 
   static String _loadFailureStage(Object error, StackTrace stackTrace) {

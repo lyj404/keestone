@@ -763,11 +763,12 @@ extension _ExplorerActions on _ExplorerBodyState {
     WidgetRef ref,
     KdbxGroup group,
   ) {
+    final groupUuid = group.uuid;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _AddEntrySheet(group: group),
+      builder: (_) => _AddEntrySheet(groupUuid: groupUuid),
     );
   }
 
