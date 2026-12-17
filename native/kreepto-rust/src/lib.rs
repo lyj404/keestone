@@ -124,10 +124,12 @@ unsafe fn aes256_decrypt_cbc_impl(data: *mut u8, data_len: u32, key: *const u8, 
     let Ok(cipher) = Aes256::new_from_slice(key) else {
         return;
     };
-    let mut previous = iv.to_owned();
+    let mut previous = [0; AES_BLOCK_SIZE];
+    previous.copy_from_slice(iv);
+    let mut current_block = [0; AES_BLOCK_SIZE];
 
     for chunk in data.chunks_exact_mut(AES_BLOCK_SIZE) {
-        let current_block = chunk.to_owned();
+        current_block.copy_from_slice(chunk);
         let Some(mut block) = aes_block_from_slice(chunk) else {
             return;
         };

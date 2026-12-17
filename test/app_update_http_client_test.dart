@@ -37,6 +37,45 @@ void main() {
 
   for (final windows in [false, true]) {
     test(
+      '${windows ? 'Windows' : 'Linux'} keeps the HTTPS_PROXY SOCKS scheme',
+      () async {
+        final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(proxy.close);
+        final greeting = Completer<int>();
+        proxy.listen((socket) {
+          addTearDown(socket.destroy);
+          socket.listen((data) {
+            if (!greeting.isCompleted) greeting.complete(data.first);
+            socket.destroy();
+          });
+        });
+        final environment = {'HTTPS_PROXY': 'socks5://127.0.0.1:${proxy.port}'};
+        final client =
+            Dio(BaseOptions(connectTimeout: const Duration(seconds: 2)))
+              ..httpClientAdapter = windows
+                  ? WindowsUpdateProxyAdapter(
+                      environment,
+                      NativeUpdateHttpAdapter(
+                        MockClient((_) async {
+                          fail('The environment should select the SOCKS proxy');
+                        }),
+                      ),
+                    )
+                  : LinuxUpdateProxyAdapter(
+                      environment,
+                      lookup: (_) async =>
+                          fail('The environment should select the SOCKS proxy'),
+                    );
+        addTearDown(() => client.close(force: true));
+        await expectLater(
+          client.get('https://release.example.invalid/latest'),
+          throwsA(isA<DioException>()),
+        );
+        expect(await greeting.future.timeout(const Duration(seconds: 2)), 5);
+      },
+    );
+
+    test(
       '${windows ? 'Windows' : 'Linux'} honors environment overrides at each redirect',
       () async {
         final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

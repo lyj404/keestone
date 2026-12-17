@@ -7,6 +7,74 @@ import 'package:keestone/features/sync/data/git_config.dart';
 import 'package:keestone/features/sync/data/git_sync_service.dart';
 
 void main() {
+  test('snippet list failures prevent reads and uploads', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final service = GitSyncService();
+    addTearDown(service.dispose);
+    final config = GitSyncConfig(
+      id: 'git_test',
+      name: 'Git',
+      provider: 'gitlab',
+      repoUrl: 'http://127.0.0.1:${server.port}',
+    );
+    final methods = <String>[];
+    server.listen((request) async {
+      methods.add(request.method);
+      await request.drain<void>();
+      request.response.statusCode = HttpStatus.forbidden;
+      await request.response.close();
+    });
+    final authError = throwsA(
+      isA<SyncException>().having((e) => e.type, 'type', SyncErrorType.auth),
+    );
+    await expectLater(service.getRemoteFileInfo(config), authError);
+    await expectLater(
+      service.uploadDatabase(config, Uint8List.fromList([1])),
+      authError,
+    );
+    expect(methods, ['GET', 'GET']);
+  });
+
+  test('reads a configured GitLab snippet directly by ID', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final service = GitSyncService();
+    addTearDown(service.dispose);
+    final config = GitSyncConfig(
+      id: 'git_test',
+      name: 'Git',
+      provider: 'gitlab',
+      repoUrl: 'http://127.0.0.1:${server.port}',
+      gistId: '42',
+    );
+    final paths = <String>[];
+    const snippet = '/api/v4/snippets/42';
+    final raw = '$snippet/files/main/${config.filePath}/raw';
+    server.listen((request) async {
+      paths.add(request.uri.path);
+      if (request.uri.path == snippet) {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'id': 42,
+            'files': [
+              {'path': config.filePath},
+            ],
+          }),
+        );
+      } else if (request.uri.path == raw) {
+        request.response.write('AQID');
+      } else {
+        request.response.statusCode = HttpStatus.notFound;
+      }
+      await request.response.close();
+    });
+    final result = await service.downloadWithInfo(config);
+    expect(result?.bytes, [1, 2, 3]);
+    expect(paths, [snippet, raw]);
+  });
+
   test(
     'overwriting a recovered snippet writes before persisting its ID',
     () async {

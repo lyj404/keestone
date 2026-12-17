@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Reads + decrypts the KeeStone autofill snapshot written by the main app

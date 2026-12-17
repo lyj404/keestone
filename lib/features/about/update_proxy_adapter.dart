@@ -28,9 +28,9 @@ class LinuxUpdateProxyAdapter extends _UpdateProxyAdapter {
     Stream<Uint8List>? body,
     Future<void>? cancelFuture,
   ) async {
-    final environmentRoute = _environmentRoute(options.uri, environment);
-    if (environmentRoute != null) {
-      return ioAdapter(environmentRoute).fetch(options, body, cancelFuture);
+    final adapter = environmentAdapter(options.uri);
+    if (adapter != null) {
+      return adapter.fetch(options, body, cancelFuture);
     }
 
     final routes = await _lookup(options.uri).timeout(
@@ -104,8 +104,7 @@ class WindowsUpdateProxyAdapter extends _UpdateProxyAdapter {
     Stream<Uint8List>? body,
     Future<void>? cancelFuture,
   ) {
-    final route = _environmentRoute(options.uri, environment);
-    final adapter = route == null ? _systemAdapter : ioAdapter(route);
+    final adapter = environmentAdapter(options.uri) ?? _systemAdapter;
     return adapter.fetch(options, body, cancelFuture);
   }
 
@@ -129,6 +128,21 @@ abstract class _UpdateProxyAdapter implements HttpClientAdapter {
       createHttpClient: () => HttpClient()..findProxy = (_) => route,
     ),
   );
+
+  HttpClientAdapter? environmentAdapter(Uri destination) {
+    final route = _environmentRoute(destination, environment);
+    if (route == null) return null;
+    if (route == 'DIRECT') return ioAdapter(route);
+
+    final key = '${destination.scheme}_proxy';
+    final value = environment[key] ?? environment[key.toUpperCase()];
+    final proxy = value == null ? null : Uri.tryParse(value.trim());
+    if (proxy != null && _socksSchemes.contains(proxy.scheme)) {
+      if (proxy.host.isEmpty) throw FormatException('Invalid SOCKS proxy URL');
+      return adapters.putIfAbsent(proxy, () => _socksAdapter(proxy));
+    }
+    return ioAdapter(route);
+  }
 
   void ensureOpen() {
     if (_closed) throw StateError('The update HTTP adapter is closed');
@@ -203,6 +217,8 @@ abstract class _UpdateProxyAdapter implements HttpClientAdapter {
 }
 
 bool _canRedirect(String method) => method == 'GET' || method == 'HEAD';
+
+const _socksSchemes = {'socks', 'socks4', 'socks4a', 'socks5', 'socks5h'};
 
 void _checkCancellation(RequestOptions options) {
   final error = options.cancelToken?.cancelError;

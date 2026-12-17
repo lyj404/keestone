@@ -39,18 +39,14 @@ Future<String> _sha256Hex(List<int> bytes) async {
 /// Builds the canonical query string from already-decoded pairs, sorted by
 /// key then value per the SigV4 spec. An empty list yields ''.
 String canonicalQueryString(List<MapEntry<String, String>> params) {
-  final encoded = params
-      .map(
-        (e) => (
-          key: awsUriEncode(e.key),
-          value: awsUriEncode(e.value),
-        ),
-      )
-      .toList()
-    ..sort((a, b) {
-      final byKey = a.key.compareTo(b.key);
-      return byKey != 0 ? byKey : a.value.compareTo(b.value);
-    });
+  final encoded =
+      params
+          .map((e) => (key: awsUriEncode(e.key), value: awsUriEncode(e.value)))
+          .toList()
+        ..sort((a, b) {
+          final byKey = a.key.compareTo(b.key);
+          return byKey != 0 ? byKey : a.value.compareTo(b.value);
+        });
   return encoded.map((e) => '${e.key}=${e.value}').join('&');
 }
 
@@ -97,7 +93,8 @@ Future<SigV4Result> signSigV4({
   required DateTime now,
 }) async {
   final dateStamp = _basicDate(now);
-  final amzDate = '$dateStamp'
+  final amzDate =
+      '$dateStamp'
       'T${now.hour.toString().padLeft(2, '0')}'
       '${now.minute.toString().padLeft(2, '0')}'
       '${now.second.toString().padLeft(2, '0')}Z';
@@ -159,8 +156,7 @@ Future<SigV4Result> signSigV4({
 }
 
 Map<String, String> _lowercased(Map<String, String> headers) => {
-  for (final entry in headers.entries)
-    entry.key.toLowerCase(): entry.value,
+  for (final entry in headers.entries) entry.key.toLowerCase(): entry.value,
 };
 
 String _basicDate(DateTime utc) =>
@@ -169,10 +165,7 @@ String _basicDate(DateTime utc) =>
     '${utc.day.toString().padLeft(2, '0')}';
 
 Future<List<int>> _hmacSha256(List<int> key, List<int> data) async {
-  final mac = await Hmac.sha256().calculateMac(
-    data,
-    secretKey: SecretKey(key),
-  );
+  final mac = await Hmac.sha256().calculateMac(data, secretKey: SecretKey(key));
   return mac.bytes;
 }
 
@@ -183,10 +176,7 @@ Future<List<int>> _hmacSha256(List<int> key, List<int> data) async {
 /// The database is one object in a bucket. The revision token is the object
 /// ETag surfaced through [RemoteFileInfo.eTag] so the DatabaseNotifier
 /// conflict machinery (conditional upload, pendingUpload, diff dialog) works
-/// unchanged. Conditional writes via If-Match are deliberately not sent:
-/// support across S3-compatible stores is inconsistent, and a silently
-/// ignored conditional header is worse than the Git-style check-then-put
-/// this backend uses instead.
+/// unchanged.
 class S3SyncService {
   static const _maxRetries = 3;
   static const _baseDelayMs = 1000;
@@ -252,7 +242,7 @@ class S3SyncService {
   }
 
   /// Uploads the database as one object. With a known ETag, checks the remote
-  /// revision before writing. Without one, creates the object conditionally.
+  /// revision atomically on the PUT. Without one, creates the object conditionally.
   /// Failed preconditions are reported as [SyncErrorType.conflict].
   Future<RemoteFileInfo> uploadDatabase(
     S3SyncConfig config,
@@ -269,15 +259,25 @@ class S3SyncService {
         'Refusing to upload an empty database file',
       );
     }
-    if (!force && expected?.eTag != null) {
+    final eTag = normalizeETag(expected?.eTag);
+    if (!force && eTag != null) {
+      // Some S3-compatible stores ignore If-Match. Keep the early check
+      // for those stores and also sign the condition into the PUT.
       final remote = await getRemoteFileInfo(config);
-      if (remote != null && remote.eTag != expected!.eTag) {
+      if (remote?.eTag != eTag) {
         throw SyncException(
           SyncErrorType.conflict,
           'Remote database changed before upload',
         );
       }
     }
+    final headers = <String, String>{
+      if (!force)
+        if (eTag == null)
+          'if-none-match': '*'
+        else
+          'if-match': eTag.startsWith('"') ? eTag : '"$eTag"',
+    };
 
     final payloadHash = await _sha256Hex(bytes);
     final response = await _request(
@@ -286,17 +286,18 @@ class S3SyncService {
       config.objectKey,
       payloadHash: payloadHash,
       body: bytes,
-      headers: {if (!force && expected?.eTag == null) 'if-none-match': '*'},
+      headers: headers,
       operation: 'PutObject',
     );
-    _assertStatus(response.statusCode, 'PutObject');
-    final eTag = normalizeETag(response.headers.value('etag'));
-    if (eTag != null) {
-      return RemoteFileInfo(eTag: eTag);
+    if (headers.containsKey('if-match') && response.statusCode == 404) {
+      throw SyncException(
+        SyncErrorType.conflict,
+        'Remote database was deleted',
+      );
     }
-    // Some stores omit ETag on the PUT response; a follow-up HEAD recovers
-    // the revision token so the caller can still do conditional uploads.
-    return await getRemoteFileInfo(config) ?? const RemoteFileInfo();
+    _assertStatus(response.statusCode, 'PutObject');
+    // A later HEAD could return an ETag belonging to another writer.
+    return RemoteFileInfo(eTag: normalizeETag(response.headers.value('etag')));
   }
 
   /// Returns true only when the object exists; false only when the server

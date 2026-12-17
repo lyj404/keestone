@@ -62,6 +62,57 @@ void main() {
     },
   );
 
+  test('S3 PUT signs If-Match and rejects a write after the HEAD', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final service = S3SyncService();
+    addTearDown(service.dispose);
+    final config = S3SyncConfig(
+      id: 's3_test',
+      name: 'S3',
+      endpoint: 'http://127.0.0.1:${server.port}',
+      bucket: 'vaults',
+      accessKeyId: 'test',
+      secretAccessKey: 'test',
+    );
+    var remoteETag = '"original"';
+    String? condition;
+    String? signedRequest;
+    server.listen((request) async {
+      await request.drain<void>();
+      if (request.method == 'HEAD') {
+        request.response.headers.set(HttpHeaders.etagHeader, remoteETag);
+        // Another client commits after the preflight.
+        remoteETag = '"changed"';
+      } else {
+        condition = request.headers.value(HttpHeaders.ifMatchHeader);
+        signedRequest = request.headers.value(HttpHeaders.authorizationHeader);
+        if (condition != null && condition != remoteETag) {
+          request.response.statusCode = HttpStatus.preconditionFailed;
+        } else {
+          remoteETag = '"overwritten"';
+        }
+      }
+      await request.response.close();
+    });
+
+    await expectLater(
+      service.uploadDatabase(
+        config,
+        Uint8List.fromList([1, 2, 3]),
+        expected: const RemoteFileInfo(eTag: '"original"'),
+      ),
+      throwsA(isA<SyncException>().having(
+        (error) => error.type,
+        'type',
+        SyncErrorType.conflict,
+      )),
+    );
+    expect(remoteETag, '"changed"');
+    expect(condition, '"original"');
+    expect(signedRequest, contains('SignedHeaders=host;if-match;'));
+  });
+
   group('signSigV4 (AWS published test vectors)', () {
     // Example: GET Object from the AWS S3 SigV4 header-based-auth docs
     // (bucket examplebucket, key test.txt, range header, 2013-05-24). The

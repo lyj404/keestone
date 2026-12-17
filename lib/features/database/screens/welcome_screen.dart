@@ -115,11 +115,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
     final cloud = await _resolveCloudTarget(file.webDavProfileId);
     if (cloud == null) {
       if (exists) {
-        // Local file exists but no sync backend configured — open as local.
         if (mounted) {
-          unawaited(
-            context.push('/unlock?path=${Uri.encodeComponent(file.path)}'),
+          _setCloudOfflineMode(
+            AppLocalizations.of(context)!.pleaseConfigureSync,
           );
+          unawaited(context.push(_buildCachedCloudUnlockQuery(file)));
         }
       } else {
         // Local cache missing and no backend configured — remove stale record.
@@ -146,11 +146,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       final message = _translateDownloadError(e, l10n);
       if (exists) {
         _setCloudOfflineMode(message);
-        unawaited(
-          context.push(
-            _buildCloudUnlockQuery(file.path, null, file.webDavProfileId),
-          ),
-        );
+        unawaited(context.push(_buildCachedCloudUnlockQuery(file)));
       } else {
         _showErrorDialog(context, message);
       }
@@ -161,11 +157,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       if (_isCachedCopyCurrent(file, remoteInfo) && exists) {
         _setCloudOnlineMode();
         ref.read(openedFromCloudProvider.notifier).state = true;
-        final query = _buildCloudUnlockQuery(
-          file.path,
-          remoteInfo,
-          file.webDavProfileId,
-        );
+        final query = _buildCachedCloudUnlockQuery(file);
         unawaited(context.push(query));
         return;
       }
@@ -204,17 +196,14 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             dismissLoading();
             _setCloudOfflineMode(l10n.openLocalDatabase);
             ref.read(openedFromCloudProvider.notifier).state = true;
-            unawaited(
-              context.push(
-                _buildCloudUnlockQuery(file.path, null, file.webDavProfileId),
-              ),
-            );
+            unawaited(context.push(_buildCachedCloudUnlockQuery(file)));
             return;
           }
           if (action != _CloudOpenAction.downloadLatest) {
             dismissLoading();
             return;
           }
+          await _backupPendingCache(file);
         }
         final downloaded = await cloud.downloadToLocal();
         final localPath = downloaded.path;
@@ -225,16 +214,16 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           isCloud: true,
           remotePath: cloud.remotePath,
           webDavProfileId: cloud.profileId,
-          lastSyncedETag: downloadedInfo.eTag ?? remoteInfo.eTag,
-          lastSyncedMTime: downloadedInfo.mTime ?? remoteInfo.mTime,
+          lastSyncedETag: downloadedInfo.eTag,
+          lastSyncedMTime: downloadedInfo.mTime,
         );
         await recentService.setLastOpenedFile(
           localPath,
           isCloud: true,
           remotePath: cloud.remotePath,
           webDavProfileId: cloud.profileId,
-          lastSyncedETag: downloadedInfo.eTag ?? remoteInfo.eTag,
-          lastSyncedMTime: downloadedInfo.mTime ?? remoteInfo.mTime,
+          lastSyncedETag: downloadedInfo.eTag,
+          lastSyncedMTime: downloadedInfo.mTime,
         );
         _setCloudOnlineMode();
         dismissLoading();
@@ -244,9 +233,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             context.push(
               _buildCloudUnlockQuery(
                 localPath,
-                downloadedInfo.eTag != null || downloadedInfo.mTime != null
-                    ? downloadedInfo
-                    : remoteInfo,
+                downloadedInfo,
                 cloud.profileId,
               ),
             ),
@@ -261,11 +248,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         if (mounted && exists) {
           _setCloudOfflineMode(_translateDownloadError(e, l10n));
           ref.read(openedFromCloudProvider.notifier).state = true;
-          unawaited(
-            context.push(
-              _buildCloudUnlockQuery(file.path, null, file.webDavProfileId),
-            ),
-          );
+          unawaited(context.push(_buildCachedCloudUnlockQuery(file)));
         } else if (mounted) {
           _showErrorDialog(context, _translateDownloadError(e, l10n));
         }
@@ -276,11 +259,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           AppLocalizations.of(context)!.cloudDatabaseNotExist,
         );
         ref.read(openedFromCloudProvider.notifier).state = true;
-        unawaited(
-          context.push(
-            _buildCloudUnlockQuery(file.path, null, file.webDavProfileId),
-          ),
-        );
+        unawaited(context.push(_buildCachedCloudUnlockQuery(file)));
       } else {
         _showErrorDialog(
           context,
@@ -530,8 +509,14 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
     final recentFiles = await ref
         .read(recentFilesServiceProvider)
         .getRecentFiles();
-    var cachedFile = recentFiles
-        .where((f) => f.isCloud && f.remotePath == cloud.remotePath)
+    final cachedFile = recentFiles
+        .where(
+          (f) =>
+              f.isCloud &&
+              f.remotePath == cloud.remotePath &&
+              (f.webDavProfileId == null ||
+                  f.webDavProfileId == cloud.profileId),
+        )
         .firstOrNull;
     if (cachedFile != null && cachedFile.isCloud) {
       final localFile = File(cachedFile.path);
@@ -541,15 +526,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         _setCloudOnlineMode();
         ref.read(openedFromCloudProvider.notifier).state = true;
         if (context.mounted) {
-          unawaited(
-            context.push(
-              _buildCloudUnlockQuery(
-                cachedFile.path,
-                remoteInfo,
-                cachedFile.webDavProfileId,
-              ),
-            ),
-          );
+          unawaited(context.push(_buildCachedCloudUnlockQuery(cachedFile)));
         }
         return;
       }
@@ -593,13 +570,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           _setCloudOfflineMode(l10n.openLocalDatabase);
           ref.read(openedFromCloudProvider.notifier).state = true;
           unawaited(
-            this.context.push(
-              _buildCloudUnlockQuery(
-                cachedFile.path,
-                null,
-                cachedFile.webDavProfileId,
-              ),
-            ),
+            this.context.push(_buildCachedCloudUnlockQuery(cachedFile)),
           );
           return;
         }
@@ -607,17 +578,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           dismissLoading();
           return;
         }
-      }
-      // A pendingUpload marker means the local cache may hold changes that
-      // never reached the server — this file can be the only copy of them.
-      // Downloading over it would silently destroy them, so snapshot it into
-      // the backup directory first. Best-effort: failure only skips the net.
-      if (cachedFile?.pendingUpload ?? false) {
-        try {
-          await BackupService().createBackup(cachedFile!.path);
-        } catch (e) {
-          log.w('Pre-download backup of pending cache failed', error: e);
-        }
+        await _backupPendingCache(cachedFile);
       }
       final downloaded = await cloud.downloadToLocal();
       final localPath = downloaded.path;
@@ -628,16 +589,16 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         isCloud: true,
         remotePath: cloud.remotePath,
         webDavProfileId: cloud.profileId,
-        lastSyncedETag: downloadedInfo.eTag ?? remoteInfo.eTag,
-        lastSyncedMTime: downloadedInfo.mTime ?? remoteInfo.mTime,
+        lastSyncedETag: downloadedInfo.eTag,
+        lastSyncedMTime: downloadedInfo.mTime,
       );
       await recentService.setLastOpenedFile(
         localPath,
         isCloud: true,
         remotePath: cloud.remotePath,
         webDavProfileId: cloud.profileId,
-        lastSyncedETag: downloadedInfo.eTag ?? remoteInfo.eTag,
-        lastSyncedMTime: downloadedInfo.mTime ?? remoteInfo.mTime,
+        lastSyncedETag: downloadedInfo.eTag,
+        lastSyncedMTime: downloadedInfo.mTime,
       );
       _setCloudOnlineMode();
       ref.invalidate(recentFilesProvider);
@@ -646,13 +607,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         ref.read(openedFromCloudProvider.notifier).state = true;
         unawaited(
           context.push(
-            _buildCloudUnlockQuery(
-              localPath,
-              downloadedInfo.eTag != null || downloadedInfo.mTime != null
-                  ? downloadedInfo
-                  : remoteInfo,
-              cloud.profileId,
-            ),
+            _buildCloudUnlockQuery(localPath, downloadedInfo, cloud.profileId),
           ),
         );
       }
@@ -667,15 +622,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
         if (cachedExists) {
           _setCloudOfflineMode(_translateDownloadError(e, l10n));
           ref.read(openedFromCloudProvider.notifier).state = true;
-          unawaited(
-            context.push(
-              _buildCloudUnlockQuery(
-                cachedFile.path,
-                null,
-                cachedFile.webDavProfileId,
-              ),
-            ),
-          );
+          unawaited(context.push(_buildCachedCloudUnlockQuery(cachedFile)));
           return;
         }
       }
@@ -696,6 +643,15 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
       return file.lastSyncedMTime == remoteInfo.mTime;
     }
     return false;
+  }
+
+  Future<void> _backupPendingCache(RecentFile file) async {
+    if (file.pendingUpload &&
+        await BackupService().createBackup(file.path) == null) {
+      throw const FileSystemException(
+        'Unable to back up pending cloud changes',
+      );
+    }
   }
 
   /// Resolves the cloud backend for [profileId] via the shared resolver in
@@ -740,6 +696,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
     }
     return null;
   }
+
+  String _buildCachedCloudUnlockQuery(RecentFile file) =>
+      _buildCloudUnlockQuery(
+        file.path,
+        RemoteFileInfo(eTag: file.lastSyncedETag, mTime: file.lastSyncedMTime),
+        file.webDavProfileId,
+      );
 
   String _buildCloudUnlockQuery(
     String path,

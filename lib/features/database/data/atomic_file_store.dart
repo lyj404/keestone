@@ -66,14 +66,14 @@ class AtomicFileStore {
       // Keep the rollback until the new file is observable and readable by the
       // caller. This class cannot know the KDBX credentials, so validation is
       // supplied by the caller before invoking commit or immediately after it.
-      data['stage'] = 'committed';
-      await manifest.writeAsString(jsonEncode(data), flush: true);
       // The new file is already installed at this point, so cleanup is
       // best-effort: deleting the rollback can fail on Windows when an AV or
       // sync client holds a handle, and rethrowing would misreport a
       // successful save as a failure. Leftover artifacts are finished by the
       // recovery pass on the next open.
       try {
+        data['stage'] = 'committed';
+        await manifest.writeAsString(jsonEncode(data), flush: true);
         if (await rollback.exists()) await rollback.delete();
         if (await manifest.exists()) await manifest.delete();
       } catch (e) {

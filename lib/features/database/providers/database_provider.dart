@@ -33,6 +33,8 @@ import '../../sync/providers/sync_provider.dart';
 /// API-based backend; WebDAV remains the default for existing setups.
 enum SyncBackend { webdav, git, s3 }
 
+enum PasswordChangeResult { saved, localSaveFailed, pendingUpload }
+
 final databaseServiceProvider = Provider<DatabaseService>((ref) {
   return DatabaseService();
 });
@@ -54,6 +56,8 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
   final Ref _ref;
   Object? _lastSyncError;
   String? _currentWebDavProfileId;
+  String? _cloudRemotePath;
+  bool _pendingUpload = false;
   _SyncTarget? _pendingLocalSyncTarget;
   SyncAuditReport? _lastSyncAuditReport;
   Future<bool>? _saveInFlight;
@@ -130,57 +134,54 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
           : null;
       final profileId = isCloud ? target?.profileId ?? webDavProfileId : null;
       _currentWebDavProfileId = profileId;
-      String? remotePath;
-      String? eTag = syncedETag;
-      DateTime? remoteMTime;
-      if (target != null) {
-        remotePath = target.remotePath;
-        if (syncedETag != null) {
-          // Welcome screen already verified eTag, reuse it directly
-          _service.setLastSyncedRemoteInfo(RemoteFileInfo(eTag: syncedETag));
-        } else {
-          RemoteFileInfo? info;
-          try {
-            info = await _remoteFileInfo(target);
-          } catch (e) {
-            // Unreachable server must not block opening the database.
-            // Leaving the remote info unset makes the first upload use
-            // If-None-Match, which is fail-safe against overwriting a
-            // remote file we never saw.
-            log.w('Remote probe failed while opening database', error: e);
-          }
-          _service.setLastSyncedRemoteInfo(info);
-          eTag = info?.eTag;
-          remoteMTime = info?.mTime;
-        }
+      final recentSvc = _ref.read(recentFilesServiceProvider);
+      _pendingUpload = false;
+      _cloudRemotePath = target?.remotePath;
+      _service.setLastSyncedRemoteInfo(null);
+      if (isCloud) {
+        // Only cache metadata can identify the revision of these bytes.
+        // A remote probe could attach a newer revision to an older cache.
+        final recent = (await recentSvc.getRecentFiles())
+            .where((file) => file.path == filePath)
+            .firstOrNull;
+        final cached =
+            recent != null &&
+                recent.isCloud &&
+                (recent.webDavProfileId == null ||
+                    recent.webDavProfileId == profileId)
+            ? recent
+            : null;
+        _cloudRemotePath ??= cached?.remotePath;
+        _pendingUpload = cached?.pendingUpload ?? false;
+        final eTag = normalizeETag(syncedETag ?? cached?.lastSyncedETag);
+        final remoteMTime = cached?.lastSyncedMTime;
+        _service.setLastSyncedRemoteInfo(
+          eTag == null && remoteMTime == null
+              ? null
+              : RemoteFileInfo(eTag: eTag, mTime: remoteMTime),
+        );
       }
+      final remember = isCloud
+          ? _persistCloudRevision(
+              path: filePath,
+              remotePath: _cloudRemotePath,
+              profileId: profileId,
+              info: _service.lastSyncedRemoteInfo,
+              pendingUpload: _pendingUpload,
+            )
+          : Future.wait([
+              recentSvc.addRecentFile(filePath),
+              recentSvc.setLastOpenedFile(filePath),
+            ]).then<void>((_) {});
+      unawaited(
+        remember.catchError((Object error) {
+          log.w('Failed to update recent files after open', error: error);
+        }),
+      );
       _ref.read(openedFromCloudProvider.notifier).state = isCloud;
       state = AsyncValue.data(db);
       _ref.read(autoLockProvider.notifier).resetTimer();
       _maybeWriteAutofillSnapshot();
-      unawaited(
-        (() async {
-          final recentSvc = _ref.read(recentFilesServiceProvider);
-          await recentSvc.addRecentFile(
-            filePath,
-            isCloud: isCloud,
-            remotePath: remotePath,
-            webDavProfileId: profileId,
-            lastSyncedETag: eTag,
-            lastSyncedMTime: remoteMTime,
-          );
-          await recentSvc.setLastOpenedFile(
-            filePath,
-            isCloud: isCloud,
-            remotePath: remotePath,
-            webDavProfileId: profileId,
-            lastSyncedETag: eTag,
-            lastSyncedMTime: remoteMTime,
-          );
-        })().catchError((e, st) {
-          log.w('Failed to update recent files after open: $e');
-        }),
-      );
       unawaited(
         _ref.read(expirationReminderProvider.notifier).checkExpiringEntries(db),
       );
@@ -216,6 +217,8 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       String? remotePath;
       String? eTag;
       DateTime? remoteMTime;
+      _pendingUpload = false;
+      _cloudRemotePath = target?.remotePath;
       if (isCloud) {
         _currentWebDavProfileId = target.profileId;
         remotePath = target.remotePath;
@@ -231,6 +234,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
           remoteMTime = newInfo.mTime;
           _ref.read(syncStateProvider.notifier).state = SyncState.success;
         } catch (e) {
+          _pendingUpload = true;
           log.e('Initial cloud upload failed', error: e);
           _ref.read(syncStateProvider.notifier).state = SyncState.error;
         }
@@ -247,6 +251,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
           webDavProfileId: _currentWebDavProfileId,
           lastSyncedETag: eTag,
           lastSyncedMTime: remoteMTime,
+          pendingUpload: _pendingUpload,
         ),
         recentSvc.setLastOpenedFile(
           filePath,
@@ -255,6 +260,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
           webDavProfileId: _currentWebDavProfileId,
           lastSyncedETag: eTag,
           lastSyncedMTime: remoteMTime,
+          pendingUpload: _pendingUpload,
         ),
       ]);
       state = AsyncValue.data(db);
@@ -265,8 +271,8 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     }
   }
 
-  /// Saves locally and syncs to WebDAV if enabled.
-  /// Returns true on success, false if a conflict was detected (caller should show dialog).
+  /// Saves locally and syncs to the linked cloud profile.
+  /// Returns false if the local save or the cloud upload fails.
   /// Concurrent callers (auto-save timer, manual save, close, app exit) share
   /// the same in-flight save instead of racing on disk writes and uploads.
   /// A caller that joins an in-flight save gets one more round automatically
@@ -287,6 +293,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     required KdbxDatabase database,
     required void Function() mutate,
     required void Function() onLocalCommitted,
+    void Function()? onLocalSaveFailed,
   }) async {
     final session = _session;
     bool isCurrent() =>
@@ -300,132 +307,114 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     if (!isCurrent()) return false;
     mutate();
     if (!isCurrent()) return false;
-    return _startSave(onLocalCommitted: onLocalCommitted);
+    return _startSave(
+      onLocalCommitted: onLocalCommitted,
+      onLocalSaveFailed: onLocalSaveFailed,
+    );
   }
 
-  Future<bool> _startSave({void Function()? onLocalCommitted}) {
+  Future<bool> _startSave({
+    void Function()? onLocalCommitted,
+    void Function()? onLocalSaveFailed,
+  }) {
     final session = _session;
     late Future<bool> future;
-    future = _doSave(session, onLocalCommitted: onLocalCommitted).whenComplete(
-      () {
-        if (identical(_saveInFlight, future)) _saveInFlight = null;
-      },
-    );
+    future =
+        _doSave(
+          session,
+          onLocalCommitted: onLocalCommitted,
+          onLocalSaveFailed: onLocalSaveFailed,
+        ).whenComplete(() {
+          if (identical(_saveInFlight, future)) _saveInFlight = null;
+        });
     _saveInFlight = future;
     return future;
   }
 
-  Future<bool> _doSave(int session, {void Function()? onLocalCommitted}) async {
+  Future<bool> _doSave(
+    int session, {
+    void Function()? onLocalCommitted,
+    void Function()? onLocalSaveFailed,
+  }) async {
     if (session != _session || !_service.isOpen) return false;
 
     final wasDirty = _service.isDirty;
+    final isCloud = _ref.read(openedFromCloudProvider);
+    final path = _service.filePath!;
+    final profileId = _currentWebDavProfileId;
+    final lastInfo = _service.lastSyncedRemoteInfo;
     final Uint8List bytes;
     try {
-      bytes = await _service.save();
+      if (wasDirty || !isCloud) {
+        bytes = await _service.save();
+      } else if (_pendingUpload) {
+        bytes = await File(path).readAsBytes();
+      } else {
+        onLocalCommitted?.call();
+        return true;
+      }
     } catch (e) {
       log.e('Local save failed', error: e);
+      onLocalSaveFailed?.call();
       return false;
     }
     onLocalCommitted?.call();
-    if (session != _session || !_service.isOpen) return false;
     final isAndroid = defaultTargetPlatform == TargetPlatform.android;
-    // Schedule publication independently of the remote sync result.
-    if (isAndroid) _maybeWriteAutofillSnapshot();
-    if (!_ref.read(openedFromCloudProvider)) {
-      if (!isAndroid) _maybeWriteAutofillSnapshot();
-      return true;
+    if (session == _session && (isAndroid || !isCloud)) {
+      _maybeWriteAutofillSnapshot();
     }
-    final _SyncTarget? target;
+    if (!isCloud) return true;
+
+    _pendingUpload = true;
     try {
-      target = await _resolveLinkedProfile();
+      await _markPendingUpload(path, _cloudRemotePath, profileId, lastInfo);
+      if (session != _session) return false;
+      final target = await _resolveLinkedProfile();
+      if (session != _session) return false;
+      if (target == null) {
+        throw StateError('Cloud sync profile is unavailable');
+      }
+      _ref.read(syncStateProvider.notifier).state = SyncState.syncing;
+      final newInfo = await _upload(target, bytes, expected: lastInfo);
+      // Lock waits for this save before reading the revision or closing.
+      _service.setLastSyncedRemoteInfo(newInfo);
+      await _persistCloudRevision(
+        path: path,
+        remotePath: target.remotePath,
+        profileId: profileId,
+        info: newInfo,
+        pendingUpload: false,
+      );
+      _pendingUpload = false;
+      if (session == _session) {
+        _lastSyncError = null;
+        _lastSyncAuditReport = null;
+        _ref.read(syncStateProvider.notifier).state = SyncState.success;
+        if (!isAndroid) _maybeWriteAutofillSnapshot();
+      }
+      return true;
     } catch (e) {
-      log.e('Failed to read sync config', error: e);
+      log.e('Sync failed', error: e);
+      if (session != _session) return false;
+      final conflict = e is SyncException && e.type == SyncErrorType.conflict;
+      if (conflict) {
+        try {
+          await inspectCloudDiff();
+        } catch (diffError) {
+          log.e(
+            'Failed to inspect cloud diff after conflict',
+            error: diffError,
+          );
+        }
+      }
+      if (session == _session) {
+        _lastSyncError = e;
+        _ref.read(syncStateProvider.notifier).state = conflict
+            ? SyncState.conflict
+            : SyncState.error;
+      }
       return false;
     }
-    if (session != _session || !_service.isOpen) return false;
-    if (target != null) {
-      _ref.read(syncStateProvider.notifier).state = SyncState.syncing;
-      try {
-        // Skip upload if local content hasn't changed since last save
-        if (!wasDirty) {
-          log.i('Content unchanged, skipping upload');
-          _ref.read(syncStateProvider.notifier).state = SyncState.success;
-          return true;
-        }
-        if (session != _session || !_service.isOpen) {
-          // Aborted mid-sync (lock/close): never leave the state machine
-          // stuck on "syncing".
-          _ref.read(syncStateProvider.notifier).state = SyncState.error;
-          return false;
-        }
-        // Conditional PUT: upload only if the remote revision still matches
-        // the last known one (If-Match) or is new (If-None-Match). This atomically
-        // detects a conflict in a single round trip, avoiding a separate
-        // PROPFIND before every save. On a 412 the server rejects the upload
-        // and we fall back to the diff dialog below.
-        final lastInfo = _service.lastSyncedRemoteInfo;
-        final newInfo = await _upload(target, bytes, expected: lastInfo);
-        if (session != _session) {
-          // The database was locked/closed while this upload was in flight.
-          // Record the revision (the service is still open at this point) and
-          // let the lock/close path persist recent-file metadata, so the two
-          // writers cannot race on the pendingUpload marker.
-          _service.setLastSyncedRemoteInfo(newInfo);
-          return true;
-        }
-        _service.setLastSyncedRemoteInfo(newInfo);
-        // Persist the eTag so next startup can skip redundant download
-        if (newInfo.eTag != null && _service.filePath != null) {
-          final recentSvc = _ref.read(recentFilesServiceProvider);
-          final existing = await recentSvc.getRecentFiles();
-          final wasCloud = existing.any(
-            (f) => f.path == _service.filePath && f.isCloud,
-          );
-          await Future.wait([
-            recentSvc.addRecentFile(
-              _service.filePath!,
-              isCloud: wasCloud,
-              remotePath: target.remotePath,
-              webDavProfileId: _currentWebDavProfileId,
-              lastSyncedETag: newInfo.eTag,
-              lastSyncedMTime: newInfo.mTime,
-              pendingUpload: false,
-            ),
-            recentSvc.setLastOpenedFile(
-              _service.filePath!,
-              isCloud: wasCloud,
-              remotePath: target.remotePath,
-              webDavProfileId: _currentWebDavProfileId,
-              lastSyncedETag: newInfo.eTag,
-              lastSyncedMTime: newInfo.mTime,
-              pendingUpload: false,
-            ),
-          ]);
-        }
-        _ref.read(syncStateProvider.notifier).state = SyncState.success;
-      } catch (e) {
-        log.e('Sync failed', error: e);
-        if (e is SyncException && e.type == SyncErrorType.conflict) {
-          try {
-            _lastSyncAuditReport = await inspectCloudDiff();
-          } catch (diffError) {
-            // Fetching the diff is best-effort; a failure here must not
-            // escape and leave the sync state machine stuck on "syncing".
-            log.e(
-              'Failed to inspect cloud diff after conflict',
-              error: diffError,
-            );
-          }
-          _ref.read(syncStateProvider.notifier).state = SyncState.conflict;
-        } else {
-          _ref.read(syncStateProvider.notifier).state = SyncState.error;
-        }
-        _lastSyncError = e;
-        return false;
-      }
-    }
-    if (!isAndroid) _maybeWriteAutofillSnapshot();
-    return true;
   }
 
   /// Force upload, ignoring conflict detection (used after user chooses to overwrite).
@@ -692,18 +681,12 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
 
     if (lockSession != _session) return;
     _SyncTarget? target;
-    if (isCloud && profileId != null && path != null && bytes.isNotEmpty) {
+    if (isCloud && path != null && bytes.isNotEmpty) {
       try {
-        target = await _resolveProfileById(profileId);
+        await _markPendingUpload(path, _cloudRemotePath, profileId, lastInfo);
         if (lockSession != _session) return;
-        if (target != null) {
-          await _markPendingUpload(
-            path,
-            target.remotePath,
-            profileId,
-            lastInfo,
-          );
-        }
+        target = await _resolveLinkedProfile();
+        if (lockSession != _session) return;
       } catch (e, st) {
         // Cloud bookkeeping (config lookup / pending-upload marker) must not
         // prevent the lock from closing the database and clearing the master
@@ -758,10 +741,12 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
         target: target,
         path: file.path,
         profileId: profileId,
-        expected: RemoteFileInfo(
-          eTag: file.lastSyncedETag,
-          mTime: file.lastSyncedMTime,
-        ),
+        expected: file.lastSyncedETag == null && file.lastSyncedMTime == null
+            ? null
+            : RemoteFileInfo(
+                eTag: file.lastSyncedETag,
+                mTime: file.lastSyncedMTime,
+              ),
       );
     } catch (e, st) {
       _ref.read(lastPendingUploadErrorProvider.notifier).state = e;
@@ -798,7 +783,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
 
   Future<void> _markPendingUpload(
     String path,
-    String remotePath,
+    String? remotePath,
     String? profileId,
     RemoteFileInfo? info,
   ) => _persistCloudRevision(
@@ -811,7 +796,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
 
   Future<void> _persistCloudRevision({
     required String path,
-    required String remotePath,
+    required String? remotePath,
     required String? profileId,
     required RemoteFileInfo? info,
     required bool pendingUpload,
@@ -848,6 +833,8 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     _service.close();
     state = const AsyncValue.data(null);
     _currentWebDavProfileId = null;
+    _cloudRemotePath = null;
+    _pendingUpload = false;
     _pendingLocalSyncTarget = null;
     // Dropping the reference stops copy shortcuts from reading fields of a
     // closed (locked) database.
@@ -950,6 +937,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     int session,
   ) async {
     _currentWebDavProfileId = target.profileId;
+    _cloudRemotePath = target.remotePath;
     _pendingLocalSyncTarget = null;
     _service.setLastSyncedRemoteInfo(info);
     _ref.read(openedFromCloudProvider.notifier).state = true;
@@ -965,6 +953,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
       _ref.invalidate(recentFilesProvider);
     }
     if (session != _session) return;
+    _pendingUpload = false;
     _lastSyncError = null;
     _lastSyncAuditReport = null;
     _ref.read(syncStateProvider.notifier).state = SyncState.success;
@@ -1013,20 +1002,33 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     return false;
   }
 
-  Future<void> changePassword(
+  Future<PasswordChangeResult> changePassword(
     String oldPassword,
     String newPassword, {
     bool updateKeyFile = false,
     Uint8List? newKeyData,
   }) async {
-    _service.changePassword(
-      oldPassword,
-      newPassword,
-      updateKeyFile: updateKeyFile,
-      newKeyData: newKeyData,
+    final database = state.asData?.value;
+    if (database == null) return PasswordChangeResult.localSaveFailed;
+    void Function()? restoreCredentials;
+    var committed = false;
+    final synced = await saveWithLocalCommit(
+      database: database,
+      mutate: () {
+        restoreCredentials = _service.changePassword(
+          oldPassword,
+          newPassword,
+          updateKeyFile: updateKeyFile,
+          newKeyData: newKeyData,
+        );
+      },
+      onLocalCommitted: () => committed = true,
+      onLocalSaveFailed: () => restoreCredentials?.call(),
     );
-    // Save + sync to cloud if enabled.
-    await save();
+    if (!committed) return PasswordChangeResult.localSaveFailed;
+    return synced
+        ? PasswordChangeResult.saved
+        : PasswordChangeResult.pendingUpload;
   }
 
   void markDirty() => _service.markDirty();

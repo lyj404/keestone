@@ -98,9 +98,13 @@ class GitSyncService {
     final newSha = await _shaOf(content);
     final expectedSha = normalizeSha(expected?.eTag);
 
+    final gistId = config.gistId.trim();
+    final fetched = await _findExistingSnippet(config, parsed, gistId);
     if (!force && expectedSha != null) {
-      final remote = await getRemoteFileInfo(config);
-      if (remote != null && remote.eTag != expectedSha) {
+      final remoteContent = fetched == null
+          ? null
+          : await _readLocatedSnippetFile(config, parsed, fetched);
+      if (remoteContent == null || await _shaOf(remoteContent) != expectedSha) {
         throw SyncException(
           SyncErrorType.conflict,
           'Remote database changed before upload',
@@ -108,8 +112,6 @@ class GitSyncService {
       }
     }
 
-    final gistId = config.gistId.trim();
-    final fetched = await _findExistingSnippet(config, parsed, gistId);
     if (fetched == null) {
       final id = await _createSnippet(config, parsed, content);
       final callback = onGistIdCreated;
@@ -196,11 +198,7 @@ class GitSyncService {
       '[GitSync] Read snippet: provider=${parsed.provider} '
       'gistId=${gistId.isEmpty ? '<empty>' : gistId} file=${config.filePath}',
     );
-    // A blank id (lost by an older build) or a stale id (snippet deleted on
-    // the provider) both recover by scanning the account for a snippet
-    // carrying the database file. Without this the read path would report
-    // "no cloud database" even though one exists.
-    final fetched = await _fetchSnippetWithRecovery(config, parsed, gistId);
+    final fetched = await _findExistingSnippet(config, parsed, gistId);
     if (fetched == null) {
       log.w(
         '[GitSync] Read returns null: no snippet located (stored gistId '
@@ -209,8 +207,14 @@ class GitSyncService {
       );
       return null;
     }
-    // The response is already verified 200 with a JSON object by the
-    // fetch/recovery step.
+    return _readLocatedSnippetFile(config, parsed, fetched);
+  }
+
+  Future<String?> _readLocatedSnippetFile(
+    GitSyncConfig config,
+    _RepoRef parsed,
+    ({String id, Map<String, dynamic> data}) fetched,
+  ) async {
     final (:id, :data) = fetched;
     final filename = config.filePath;
     if (parsed.provider == 'gitlab') {
@@ -279,82 +283,77 @@ class GitSyncService {
         .join(', ');
   }
 
-  /// Fetches the snippet, recovering from a blank or stale (deleted)
-  /// gist id by scanning the account for a snippet carrying the database
-  /// file. Returns null when no snippet can be located at all.
-  Future<({String id, Map<String, dynamic> data})?> _fetchSnippetWithRecovery(
-    GitSyncConfig config,
-    _RepoRef parsed,
-    String gistId,
-  ) async {
-    // The list endpoint is the primary source: it is the only one Gitee
-    // serves reliably (the single-snippet endpoint intermittently answers
-    // 404/403 for gists the list can see) and it inlines file contents.
-    final located = await _findExistingSnippet(config, parsed, gistId);
-    if (located == null) return null;
-    final (:id, :data) = located;
-    if (gistId.isNotEmpty && id != gistId) {
-      log.i(
-        '[GitSync] Stored gistId $gistId differs from located snippet '
-        '$id — persisting',
-      );
-      final callback = onGistIdCreated;
-      if (callback != null) {
-        await callback(config.copyWith(gistId: id));
-      }
-    }
-    return (id: id, data: data);
-  }
-
-  /// Scans the account's gists/snippets and returns the full list entry for
-  /// the snippet carrying the database file (Gitee inlines file contents in
-  /// list responses). Prefers the snippet matching [gistId] when present.
+  /// Resolves an explicit ID, or discovers a snippet by filename for configs
+  /// that have no ID yet.
   Future<({String id, Map<String, dynamic> data})?> _findExistingSnippet(
     GitSyncConfig config,
     _RepoRef parsed,
     String gistId,
   ) async {
-    final filename = config.filePath;
     final isGitLab = parsed.provider == 'gitlab';
-    final response = await _withRetry(
-      'Git snippet scan',
-      () => _get(
-        parsed.apiBase,
-        isGitLab ? '/snippets?per_page=100' : '/gists?per_page=100',
+    // Gitee's single-gist endpoint can report 404/403 for gists that its
+    // account list still serves. Search the list for the exact ID there.
+    if (gistId.isNotEmpty && parsed.provider != 'gitee') {
+      final data = await _lookupSnippet<Map>(
         config,
-      ),
-    );
-    final data = response.data;
-    if (response.statusCode != 200 || data is! List) {
-      log.w(
-        '[GitSync] List scan failed: HTTP ${response.statusCode} '
-        '(type ${data.runtimeType})',
+        parsed,
+        _snippetPath(parsed, gistId),
       );
-      return null;
+      return (id: gistId, data: Map<String, dynamic>.from(data));
     }
-    log.i('[GitSync] List scan: ${data.length} snippet(s) listed');
-    ({String id, Map<String, dynamic> data})? fallback;
-    for (final entry in data) {
-      if (entry is! Map) continue;
-      final id = _snippetId(entry['id']);
-      final files = entry['files'];
-      final hasFile = isGitLab
-          ? files is List && files.any((f) => f is Map && f['path'] == filename)
-          : files is Map && files.containsKey(filename);
-      if (!hasFile) continue;
-      if (id == null) continue;
-      if (id == gistId) {
-        return (id: id, data: Map<String, dynamic>.from(entry));
+
+    const pageSize = 100;
+    final path = isGitLab ? '/snippets' : '/gists';
+    for (var page = 1; ; page++) {
+      final entries = await _lookupSnippet<List>(
+        config,
+        parsed,
+        '$path?per_page=$pageSize&page=$page',
+      );
+      for (final entry in entries) {
+        if (entry is! Map) continue;
+        final id = _snippetId(entry['id']);
+        if (id == null) continue;
+        final files = entry['files'];
+        final matches = gistId.isNotEmpty
+            ? id == gistId
+            : isGitLab
+            ? files is List &&
+                  files.any((f) => f is Map && f['path'] == config.filePath)
+            : files is Map && files.containsKey(config.filePath);
+        if (matches) return (id: id, data: Map<String, dynamic>.from(entry));
       }
-      fallback ??= (id: id, data: Map<String, dynamic>.from(entry));
+      if (entries.length < pageSize) break;
     }
-    if (fallback != null) {
-      log.i(
-        '[GitSync] List scan: using snippet ${fallback.id} (stored gistId '
-        '${gistId.isEmpty ? '<empty>' : gistId} not found in list)',
+    if (gistId.isNotEmpty) {
+      throw SyncException(
+        SyncErrorType.notFound,
+        'Configured snippet not found',
       );
     }
-    return fallback;
+    return null;
+  }
+
+  Future<T> _lookupSnippet<T>(
+    GitSyncConfig config,
+    _RepoRef parsed,
+    String path,
+  ) {
+    return _withRetry('Git snippet lookup', () async {
+      final response = await _get(parsed.apiBase, path, config);
+      if (response.statusCode != 200) {
+        throw SyncException(
+          _typeForStatus(response.statusCode),
+          'Snippet lookup HTTP ${response.statusCode ?? 'unknown'}',
+        );
+      }
+      final data = response.data;
+      if (data is T) return data;
+      throw SyncException(
+        SyncErrorType.serverError,
+        'Unexpected snippet lookup response',
+      );
+    });
   }
 
   /// Downloads the file content from the raw_url carried by a gist file
@@ -502,8 +501,10 @@ class GitSyncService {
     }
   }
 
-  String _snippetPath(_RepoRef parsed, String gistId) =>
-      parsed.provider == 'gitlab' ? '/snippets/$gistId' : '/gists/$gistId';
+  String _snippetPath(_RepoRef parsed, String gistId) {
+    final id = Uri.encodeComponent(gistId);
+    return parsed.provider == 'gitlab' ? '/snippets/$id' : '/gists/$id';
+  }
 
   Future<Response<dynamic>> _get(
     String apiBase,
@@ -515,7 +516,7 @@ class GitSyncService {
     final tokenQuery = config.parsedRepo?.provider == 'gitee'
         ? 'access_token=${Uri.encodeQueryComponent(config.token.trim())}'
         : '';
-    final joiner = path.contains('?') && tokenQuery.isNotEmpty ? '&' : '';
+    final joiner = tokenQuery.isEmpty ? '' : (path.contains('?') ? '&' : '?');
     return _dio.get<dynamic>(
       '$apiBase$path$joiner$tokenQuery',
       options: Options(headers: _headers(config)),

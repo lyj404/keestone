@@ -279,6 +279,107 @@ void main() {
   );
 
   test(
+    'cloud save keeps the cached revision and retries the committed bytes',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      final fake = _FakeSyncService(
+        remoteInfo: const RemoteFileInfo(eTag: '"newer"'),
+      )..nextUploadFailure = SyncException(SyncErrorType.network, 'Offline');
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
+      final recent = container.read(recentFilesServiceProvider);
+      await recent.addRecentFile(
+        databasePath,
+        isCloud: true,
+        webDavProfileId: 'p1',
+        lastSyncedETag: '"cached"',
+      );
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(
+        databasePath,
+        'test-password',
+        isCloud: true,
+        webDavProfileId: 'p1',
+      );
+
+      notifier.markDirty();
+      expect(await notifier.save(), isFalse);
+      expect(notifier.isDirty, isFalse);
+      expect(fake.lastExpected?.eTag, '"cached"');
+      final committedBytes = await File(databasePath).readAsBytes();
+      final pending = (await recent.getRecentFiles()).single;
+      expect(pending.pendingUpload, isTrue);
+      expect(pending.lastSyncedETag, '"cached"');
+
+      await notifier.close();
+      await notifier.openFile(
+        databasePath,
+        'test-password',
+        isCloud: true,
+        webDavProfileId: 'p1',
+      );
+      expect(await notifier.save(), isTrue);
+      expect(fake.uploadCalls, 2);
+      expect(fake.lastExpected?.eTag, '"cached"');
+      expect(await File(databasePath).readAsBytes(), committedBytes);
+      expect((await recent.getRecentFiles()).single.pendingUpload, isFalse);
+    },
+  );
+
+  test(
+    'an unknown cache revision never adopts the current cloud ETag',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      final fake = _FakeSyncService(
+        remoteInfo: const RemoteFileInfo(eTag: '"unseen"'),
+      )..nextUploadFailure = SyncException(SyncErrorType.conflict, 'Exists');
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(databasePath, 'test-password', isCloud: true);
+      notifier.markDirty();
+
+      expect(await notifier.save(), isFalse);
+      expect(fake.lastExpected, isNull);
+      expect(container.read(syncStateProvider), SyncState.conflict);
+    },
+  );
+
+  test(
+    'credential changes distinguish local failure from pending upload',
+    () async {
+      await seedWebDavProfile(enabled: true);
+      final fake = _FakeSyncService()
+        ..nextUploadFailure = SyncException(SyncErrorType.network, 'Offline');
+      final container = makeContainer(fake);
+      addTearDown(container.dispose);
+      final notifier = container.read(databaseProvider.notifier);
+      await notifier.openFile(databasePath, 'test-password', isCloud: true);
+      final file = File(databasePath);
+      final savedFile = await file.rename('$databasePath.original');
+      final obstruction = await Directory(databasePath).create();
+      try {
+        expect(
+          await notifier.changePassword('test-password', 'new-password'),
+          PasswordChangeResult.localSaveFailed,
+        );
+        expect(fake.uploadCalls, 0);
+      } finally {
+        await obstruction.delete();
+        await savedFile.rename(databasePath);
+      }
+
+      expect(
+        await notifier.changePassword('test-password', 'new-password'),
+        PasswordChangeResult.pendingUpload,
+      );
+      final reopened = DatabaseService();
+      addTearDown(reopened.close);
+      await reopened.openFile(databasePath, 'new-password');
+    },
+  );
+
+  test(
     'linked WebDAV saves stay on the bound profile when Git is enabled',
     () async {
       await seedWebDavProfile(enabled: true);
@@ -318,7 +419,8 @@ void main() {
       final config = (await webdav.getConfigById('p1'))!;
       await webdav.saveConfig(config.copyWith(enabled: false));
       notifier.markDirty();
-      expect(await notifier.save(), isTrue);
+      expect(await notifier.save(), isFalse);
+      expect(notifier.isDirty, isFalse);
       expect(fake.uploadCalls, 1);
       expect(notifier.syncProfileId, 'p1');
     },
@@ -383,7 +485,9 @@ void main() {
       Future<void>? lock;
       try {
         await fake.uploadStarted.future.timeout(const Duration(seconds: 5));
-        await snapshots.entryPublished.future.timeout(const Duration(seconds: 5));
+        await snapshots.entryPublished.future.timeout(
+          const Duration(seconds: 5),
+        );
         expect(container.read(syncStateProvider), SyncState.syncing);
         expect(service.isDirty, isFalse);
         final published = snapshots.latest!.entries.single;

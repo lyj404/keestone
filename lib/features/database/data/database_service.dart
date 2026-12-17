@@ -1001,27 +1001,46 @@ class DatabaseService {
   /// Changes the master password of the currently open database.
   /// Throws [InvalidCredentialsError] if [oldPassword] is incorrect.
   /// Does NOT save to disk — caller should invoke save() afterwards.
+  /// Returns a rollback callback for use if the local save fails.
   /// If [updateKeyFile] is true, [newKeyData] will be used (null means remove key file).
   /// If [updateKeyFile] is false, the existing key file is preserved.
-  void changePassword(
+  void Function() changePassword(
     String oldPassword,
     String newPassword, {
     bool updateKeyFile = false,
     Uint8List? newKeyData,
   }) {
-    if (_db == null) throw Exception('database_not_open');
+    final db = _db;
+    if (db == null) throw Exception('database_not_open');
     if (!_constantTimeEquals(_password ?? '', oldPassword)) {
       throw const InvalidCredentialsError('invalid key');
     }
-    final keyData = updateKeyFile ? newKeyData : _keyData;
-    _db!.header.credentials = KdbxCredentials(
+    final previousCredentials = db.header.credentials;
+    final previousKeyData = _keyData;
+    final wasDirty = isDirty;
+    final keyData = updateKeyFile ? newKeyData : previousKeyData;
+    final credentials = KdbxCredentials(
       password: ProtectedData.fromString(newPassword),
       keyData: keyData,
     );
+    db.header.credentials = credentials;
     _password = newPassword;
     _keyData = keyData;
     markDirty();
+    final changeMutation = _mutationCount;
     log.i('Master password changed');
+    return () {
+      if (!identical(_db, db) ||
+          !identical(db.header.credentials, credentials)) {
+        return;
+      }
+      db.header.credentials = previousCredentials;
+      _password = oldPassword;
+      _keyData = previousKeyData;
+      if (!wasDirty && _mutationCount == changeMutation) {
+        markClean();
+      }
+    };
   }
 
   void close() {

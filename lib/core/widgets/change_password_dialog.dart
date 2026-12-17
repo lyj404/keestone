@@ -173,7 +173,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
     }
 
     try {
-      await ref
+      final result = await ref
           .read(databaseProvider.notifier)
           .changePassword(
             _oldPasswordCtrl.text,
@@ -181,9 +181,17 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
             updateKeyFile: updateKeyFile,
             newKeyData: keyData,
           );
-      if (mounted) {
-        showToast(context, l10n.passwordChanged);
-        Navigator.pop(context);
+      if (!mounted) return;
+      switch (result) {
+        case PasswordChangeResult.localSaveFailed:
+          setState(() => _saving = false);
+          showToast(context, l10n.saveFailed, isError: true);
+        case PasswordChangeResult.pendingUpload:
+          showToast(context, l10n.pendingUploadFailed, isError: true);
+          Navigator.pop(context);
+        case PasswordChangeResult.saved:
+          showToast(context, l10n.passwordChanged);
+          Navigator.pop(context);
       }
     } on InvalidCredentialsError {
       if (mounted) {
