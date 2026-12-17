@@ -14,6 +14,7 @@ analyzer:
     cast_nullable_to_non_nullable: warning
   exclude:
     - build/**
+    - third_party/kpasslib/**
     - android/**
     - ios/**
     - windows/**

@@ -172,6 +172,12 @@ void main() {
           entry.binaries['example.bin'] = original.binaries.add(
             PlainBinary(data: attachment, compressed: true),
           );
+          const protectedAttachment = [1, 2, 3];
+          entry.binaries['protected.bin'] = original.binaries.add(
+            ProtectedBinary(
+              protectedData: ProtectedData.fromBytes(protectedAttachment),
+            ),
+          );
           await File(databasePath).writeAsBytes(await original.save());
 
           final opened = await service.openFile(databasePath, password);
@@ -186,6 +192,19 @@ void main() {
             expect(field.buffer.lengthInBytes, field.lengthInBytes);
           }
 
+          final openedEntry = opened.root.entries.single;
+          for (final name in entry.binaries.keys) {
+            expect(openedEntry.binaries[name]?.id, entry.binaries[name]?.id);
+          }
+          if (version.$1 == 4) {
+            final binaryRef = openedEntry.binaries['example.bin']!;
+            final data = opened.binaries.getByRef(binaryRef)!.data;
+            expect(data, attachment);
+            expect(data, isA<Uint8List>());
+            final bytes = data as Uint8List;
+            expect(bytes.buffer.lengthInBytes, bytes.lengthInBytes);
+          }
+
           final reopened = await KdbxDatabase.fromBytes(
             data: await service.saveToBytes(),
             credentials: KdbxCredentials(
@@ -196,6 +215,10 @@ void main() {
           expect(saved.fields['Password']?.text, 'saved-secret');
           final binaryRef = saved.binaries['example.bin']!;
           expect(reopened.binaries.getByRef(binaryRef)?.data, attachment);
+          final protectedRef = saved.binaries['protected.bin']!;
+          final protectedBinary = reopened.binaries.getByRef(protectedRef);
+          expect(protectedBinary, isA<ProtectedBinary>());
+          expect(protectedBinary?.data, protectedAttachment);
         },
       );
     }
