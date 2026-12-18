@@ -2,9 +2,9 @@
 
 # KeeStone
 
-[![Release](https://img.shields.io/github/v/release/lyj404/keestone)](https://github.com/lyj404/keestone/releases)
+[![Release](https://img.shields.io/github/v/release/lyj404/keestone)](https://github.com/lyj404/keestone/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-lightgrey)]()
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-lightgrey)](#安装)
 
 基于 Flutter 的跨平台 KeePass 兼容密码管理器。
 
@@ -22,31 +22,38 @@
 - 密码生成器、自动锁定/保存、剪贴板自动清除、过期提醒
 - 本地密码健康审计（弱/重复/过期密码，不联网）
 - 可选的 Have I Been Pwned 密码泄露检查
-- Android 浏览器和应用自动填充、桌面端 AutoType 自动输入
-- [Chrome / Chromium 浏览器扩展](#浏览器扩展)，支持桌面端账号自动填充、复制 TOTP 验证码和生成密码
+- Android 浏览器和应用自动填充，Windows 和 Linux（X11）支持 AutoType 自动输入
+- [Chrome / Chromium 浏览器扩展](#浏览器扩展)，支持填充和保存网站账号、复制 TOTP 验证码及生成密码
 - 收藏与置顶、条目模板、用户名自动提示
 - 系统托盘、键盘快捷键、亮暗主题、中英文
 
 ## 安装
 
-下载适用于对应平台的 1.0.0 版本：
+请前往[最新稳定版发布页](https://github.com/lyj404/keestone/releases/latest)，按平台和架构下载安装包。发布页提供各安装包的直接下载链接。
+
 | 平台 | 下载 |
 | --- | --- |
-| ![Windows](https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white) | 压缩包: [![x64](https://img.shields.io/badge/x64-007EC6?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-x64.zip) [![ARM64](https://img.shields.io/badge/ARM64-3EAD5F?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-arm64.zip)<br>安装程序: [![x64](https://img.shields.io/badge/x64-007EC6?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-x64-setup.exe) [![ARM64](https://img.shields.io/badge/ARM64-3EAD5F?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-arm64-setup.exe) |
-| ![Debian%20%2F%20Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-A81D33?style=flat-square&logo=debian&logoColor=white) | [![amd64](https://img.shields.io/badge/amd64-007EC6?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/keestone_1.0.0_amd64.deb) [![arm64](https://img.shields.io/badge/arm64-3EAD5F?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/keestone_1.0.0_arm64.deb) |
-| ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat-square&logo=archlinux&logoColor=white) | `yay -S keestone-bin` 或 `paru -S keestone-bin` |
-| ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple%20Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-x64.zip) |
-| ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white) | [![arm64--v8a](https://img.shields.io/badge/arm64--v8a-3DDC84?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-arm64-v8a.apk) [![armeabi--v7a](https://img.shields.io/badge/armeabi--v7a-0F9D58?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-armeabi-v7a.apk) [![x86__64](https://img.shields.io/badge/x86__64-4A90D9?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-x86_64.apk) |
+| Windows | 安装程序（`-setup.exe`）或便携 ZIP，支持 x64 和 ARM64 |
+| Debian / Ubuntu | DEB，支持 amd64 和 arm64 |
+| 其他 Linux 发行版 | 便携 tar.gz，支持 x64 和 arm64 |
+| Arch Linux | `yay -S keestone-bin` 或 `paru -S keestone-bin` |
+| macOS | PKG 或 ZIP，支持 Apple Silicon（arm64）和 Intel（x64） |
+| Android | APK，支持 arm64-v8a、armeabi-v7a 和 x86_64 |
 
 **Chrome / Chromium 浏览器扩展** · [![最新版扩展（ZIP）](https://img.shields.io/github/v/release/lyj404/keestone-browser-extension?label=ZIP)](https://github.com/lyj404/keestone-browser-extension/releases/latest) · [安装与配对](#浏览器扩展)
 
-macOS 提供 Apple Silicon（arm64）和 Intel（x64）版本。作者本人没有 Apple
-设备，macOS 版本缺少真实设备测试，因此可能存在问题。欢迎通过
-[GitHub Issues](https://github.com/lyj404/keestone/issues) 反馈 bug 和使用问题。
+macOS 构建在真实设备上的测试有限。欢迎通过
+[GitHub Issues](https://github.com/lyj404/keestone/issues) 反馈问题。
+
+### 检查更新
+
+Windows、Linux、macOS 和 Android 用户可在「关于 → 检查更新」查看新版本。
+通过安装程序安装的 Windows 版本和 Android 发布版可以在应用内下载并校验匹配的安装包，再确认安装。
+其他安装方式可通过发布页下载新版，或使用相应的包管理器更新。
 
 ## 从源码构建
 
-需要 Flutter / Dart SDK >= 3.13.0
+使用 Flutter 3.47.x 和 Dart 3.13.x。
 
 ```bash
 git clone https://github.com/lyj404/keestone
@@ -99,13 +106,13 @@ flutter run -d windows    # 或 linux / macos / android
 
 ## 浏览器扩展
 
-KeeStone 浏览器扩展支持 Windows、Linux 和 macOS 上的 Chrome 和 Chromium，需要与支持浏览器集成的 KeeStone 桌面端配合使用。扩展可自动填充匹配的网站账号、复制 TOTP 验证码和生成密码。
+KeeStone 浏览器扩展可将 Chrome 或 Chromium 连接到 Windows、Linux 或 macOS 上的 KeeStone 桌面端。扩展可填充匹配的网站账号、复制 TOTP 验证码和生成密码。
 
 1. 到[扩展最新发布页](https://github.com/lyj404/keestone-browser-extension/releases/latest)下载 ZIP 并解压。打开 `chrome://extensions`，启用「开发者模式」，选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的目录。
-2. Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会注册宿主。ZIP 或 tar.gz 用户请按[原生宿主安装说明](native/keestone-browser-host/README.md)运行内附注册脚本。然后到 KeeStone 的「设置 → 通用」开启「浏览器集成」，使用配对码连接扩展。
+2. Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会注册宿主。ZIP 或 tar.gz 用户请按[原生宿主安装说明](native/keestone-browser-host/README.md)运行内附注册脚本。解锁密码库后，到 KeeStone 的「设置 → 通用」开启「浏览器集成」，在扩展弹窗中输入配对码。
 3. 在扩展弹窗开启「为已保存的网站自动填充」，一次性授予 HTTPS 网站访问权限。解锁密码库后，点击网页上的账号框或密码框，从下拉框选择已保存的账号，登录由你提交。
 
-更多使用说明见[浏览器扩展仓库](https://github.com/lyj404/keestone-browser-extension)。
+开启「登录成功后询问是否保存」后，可在受支持的 HTTPS 网站上核对并保存账号。也可以先为当前网站生成密码，在完成登录或注册后保存新账号。桌面端未连接时，可通过兼容的原生宿主从弹窗「启动 KeeStone」，解锁密码库后刷新弹窗。更多操作见[浏览器扩展使用说明](https://github.com/lyj404/keestone-browser-extension/blob/main/README_ZH.md)。
 
 ## 自动填充与 AutoType
 
@@ -125,9 +132,12 @@ KeeStone 浏览器扩展支持 Windows、Linux 和 macOS 上的 Chrome 和 Chrom
 3. 保存条目并解锁数据库，打开目标应用的登录页面，点击用户名或密码输入框，选择 KeeStone
    的填充提示并按提示完成身份验证。目标应用需要向 Android 自动填充服务提供登录输入框。
 
-桌面端可使用 **Ctrl+Alt+A** 选择条目并向先前聚焦的窗口自动输入，条目支持自定义
-KeePass AutoType 序列。macOS 需要授予辅助功能权限；Linux 需要 X11，Wayland
-会话暂不支持。
+在受支持的 Android 应用中手动选择条目时，可以勾选「记住此应用」，让下次自动填充时
+匹配该条目。
+
+Windows 和 Linux（X11）默认可使用 **Ctrl+Alt+A** 选择条目并向先前聚焦的窗口自动输入。
+可在「设置 → 通用」修改快捷键，也可为条目自定义 KeePass AutoType 序列。
+macOS 和 Wayland 暂不支持 AutoType。
 
 源码中还包含 iOS 凭据提供程序扩展，但需要 Apple Developer 签名和设备配置，
 尚不能作为已验证的发布功能使用。详见 [iOS 配置与验证说明](ios/CredentialProvider/README.md)。
@@ -145,11 +155,13 @@ KeePass AutoType 序列。macOS 需要授予辅助功能权限；Linux 需要 X1
 - **WebDAV** — 任意标准服务器（Nextcloud、坚果云等）。
 - **Git** — 数据库存储为私密代码片段：GitHub / Gitee 走 Gist，GitLab（含自建）走
   Snippet。无需创建仓库：首次同步自动创建片段，之后的同步都是更新它。需要具备
-  Gist/代码片段读写权限的个人访问令牌。冲突检测与 WebDAV 一致：若云端在上次同步
-  后有变动，会弹出差异对话框，可选择下载云端版本或用本地覆盖。
+  Gist/代码片段读写权限的个人访问令牌。
 - **S3** — 将 KDBX 文件同步到 AWS S3 或 MinIO 等 S3 兼容服务中的已有存储桶。
   配置端点、区域、存储桶、Access Key ID 和 Secret Access Key。可以指定远程目录和文件名，
   启用路径样式寻址，或为临时凭据填写会话令牌。
+
+上传时如果检测到云端版本已变更，KeeStone 会保留本地修改并提示冲突。可查看冲突后
+选择下载云端版本，或用本地版本覆盖云端。上传失败后，可用已保存的本地版本重试。
 
 ## 友链
 

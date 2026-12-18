@@ -2,9 +2,9 @@
 
 # KeeStone
 
-[![Release](https://img.shields.io/github/v/release/lyj404/keestone)](https://github.com/lyj404/keestone/releases)
+[![Release](https://img.shields.io/github/v/release/lyj404/keestone)](https://github.com/lyj404/keestone/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-lightgrey)]()
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-lightgrey)](#install)
 
 A cross-platform KeePass-compatible password manager built with Flutter.
 
@@ -22,31 +22,39 @@ A cross-platform KeePass-compatible password manager built with Flutter.
 - Password generator, auto-lock/save, clipboard auto-clear, expiry reminders
 - Local password health audit (weak / reused / expired passwords; no network)
 - Optional Have I Been Pwned password breach checks
-- Android autofill for browsers and apps; desktop AutoType
-- [Chrome and Chromium extension](#browser-extension) for desktop login autofill, TOTP, and password generation
+- Android autofill for browsers and apps, plus AutoType on Windows and Linux (X11)
+- [Chrome and Chromium extension](#browser-extension) for filling and saving website logins, copying TOTP codes, and generating passwords
 - Favorites and pinned entries, entry templates, username suggestions
 - System tray, keyboard shortcuts, light/dark theme, Chinese/English
 
 ## Install
 
-Download version 1.0.0 for your platform:
+Download the package for your platform from the [latest stable release](https://github.com/lyj404/keestone/releases/latest). The release page links directly to each package.
+
 | Platform | Download |
 | --- | --- |
-| ![Windows](https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white) | ZIP: [![x64](https://img.shields.io/badge/x64-007EC6?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-x64.zip) [![ARM64](https://img.shields.io/badge/ARM64-3EAD5F?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-arm64.zip)<br>Installer: [![x64](https://img.shields.io/badge/x64-007EC6?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-x64-setup.exe) [![ARM64](https://img.shields.io/badge/ARM64-3EAD5F?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-windows-arm64-setup.exe) |
-| ![Debian%20%2F%20Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-A81D33?style=flat-square&logo=debian&logoColor=white) | [![amd64](https://img.shields.io/badge/amd64-007EC6?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/keestone_1.0.0_amd64.deb) [![arm64](https://img.shields.io/badge/arm64-3EAD5F?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/keestone_1.0.0_arm64.deb) |
-| ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat-square&logo=archlinux&logoColor=white) | `yay -S keestone-bin` or `paru -S keestone-bin` |
-| ![macOS](https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white) | [![Apple%20Silicon](https://img.shields.io/badge/Apple%20Silicon-999999?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-arm64.zip) [![Intel](https://img.shields.io/badge/Intel-0071C5?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-macos-x64.zip) |
-| ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white) | [![arm64--v8a](https://img.shields.io/badge/arm64--v8a-3DDC84?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-arm64-v8a.apk) [![armeabi--v7a](https://img.shields.io/badge/armeabi--v7a-0F9D58?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-armeabi-v7a.apk) [![x86__64](https://img.shields.io/badge/x86__64-4A90D9?style=flat-square)](https://github.com/lyj404/keestone/releases/download/v1.0.0/KeeStone-v1.0.0-android-x86_64.apk) |
+| Windows | Setup (`-setup.exe`) or portable ZIP for x64 and ARM64 |
+| Debian / Ubuntu | DEB for amd64 and arm64 |
+| Other Linux distributions | Portable tar.gz for x64 and arm64 |
+| Arch Linux | `yay -S keestone-bin` or `paru -S keestone-bin` |
+| macOS | PKG or ZIP for Apple Silicon (arm64) and Intel (x64) |
+| Android | APK for arm64-v8a, armeabi-v7a and x86_64 |
 
 **Browser extension for Chrome and Chromium** · [![Latest extension release (ZIP)](https://img.shields.io/github/v/release/lyj404/keestone-browser-extension?label=ZIP)](https://github.com/lyj404/keestone-browser-extension/releases/latest) · [Setup instructions](#browser-extension)
 
-macOS builds are provided for Apple Silicon (arm64) and Intel (x64). The author
-does not own an Apple device, so macOS builds have limited device testing and
-may contain bugs. Bug reports and feedback are welcome via [GitHub Issues](https://github.com/lyj404/keestone/issues).
+macOS builds have limited device testing. Bug reports and feedback are welcome
+via [GitHub Issues](https://github.com/lyj404/keestone/issues).
+
+### Check for updates
+
+Open **About → Check for updates** on Windows, Linux, macOS or Android.
+Windows Setup installations and Android release builds can download and verify
+a matching installer in KeeStone, then open it after you confirm.
+For other packages, follow the release page link or update through your package manager.
 
 ## Build from Source
 
-Requires Flutter / Dart SDK >= 3.13.0
+Use Flutter 3.47.x with Dart 3.13.x.
 
 ```bash
 git clone https://github.com/lyj404/keestone
@@ -102,13 +110,13 @@ stay on the device. Network failures are reported separately from a clean result
 
 ## Browser Extension
 
-The KeeStone extension for Chrome and Chromium connects to a compatible KeeStone desktop app on Windows, Linux, and macOS. It autofills matching website logins, copies TOTP codes, and generates passwords.
+The KeeStone extension for Chrome and Chromium connects to KeeStone on Windows, Linux, and macOS. It fills matching website logins, copies TOTP codes, and generates passwords.
 
 1. Download the ZIP from the [latest extension release](https://github.com/lyj404/keestone-browser-extension/releases/latest) and extract it. Open `chrome://extensions`, enable **Developer mode**, and use **Load unpacked** to select the extracted directory containing `manifest.json`.
-2. Windows Setup, macOS PKG, Linux DEB and AUR packages register the native host. For ZIP and tar.gz bundles, [run the included registration script](native/keestone-browser-host/README.md). Then enable **Browser integration** in KeeStone under **Settings → General** and pair the extension with a code.
+2. Windows Setup, macOS PKG, Linux DEB and AUR packages register the native host. For ZIP and tar.gz bundles, [run the included registration script](native/keestone-browser-host/README.md). Unlock the vault, enable **Browser integration** in KeeStone under **Settings → General**, and use the pairing code in the extension popup.
 3. In the extension popup, turn on **Autofill for saved sites** and grant HTTPS site access once. With the vault unlocked, click the username or password field and choose a saved account from the dropdown. You submit the form when ready.
 
-See the [browser extension repository](https://github.com/lyj404/keestone-browser-extension) for more details.
+Enable **Ask to save after signing in** to review and save logins on supported HTTPS sites. You can also generate a password for the current site and save the new login after signing in or registering. If the desktop app is disconnected, **Start KeeStone** opens it through a compatible native host. Unlock your vault and refresh the popup to continue. See the [browser extension guide](https://github.com/lyj404/keestone-browser-extension) for details.
 
 ## Autofill and AutoType
 
@@ -133,10 +141,13 @@ To configure an Android app entry:
    username or password field. Select the KeeStone suggestion and authenticate
    when prompted. The target app must expose its login fields to Android autofill.
 
-Desktop AutoType uses **Ctrl+Alt+A** to choose an entry and type into the
-previously focused window. Entries can use a custom KeePass AutoType sequence.
-On macOS, grant accessibility permission; on Linux, AutoType requires X11 and
-is unavailable on Wayland.
+When manually choosing an entry for a supported Android app, select **Remember
+this app** to associate that app with the entry for future autofill.
+
+On Windows and Linux (X11), AutoType uses **Ctrl+Alt+A** by default to choose an
+entry and type into the previously focused window. You can change the shortcut
+in **Settings → General** and customize the KeePass AutoType sequence per entry.
+AutoType is currently unavailable on macOS and Wayland.
 
 An iOS Credential Provider extension is included in the source, but requires
 Apple Developer signing and device setup and has not been presented as a tested
@@ -158,14 +169,16 @@ Choose one active backend under **Settings → Sync**.
   Snippet (GitLab, including self-hosted). No repository needed: the first
   sync creates the gist/snippet automatically and later syncs update it.
   Requires a personal access token with gist/snippet write permission.
-  Conflict detection works the same as WebDAV: when the remote copy changed
-  since the last sync, a diff dialog lets you choose to download the cloud
-  version or overwrite it.
 - **S3** — stores the KDBX file in an existing bucket on AWS S3 or an
   S3-compatible service such as MinIO. Enter the endpoint, region, bucket,
   access key ID, and secret access key. You can set a remote folder and
   filename, enable path-style addressing, or provide a session token for
   temporary credentials.
+
+When KeeStone detects a remote change during upload, it keeps your local changes
+and reports a conflict. You can review the conflict before choosing whether to
+download the cloud version or overwrite it with your local copy. If an upload
+fails, you can retry it using the saved local copy.
 
 ## Friendly Links
 
