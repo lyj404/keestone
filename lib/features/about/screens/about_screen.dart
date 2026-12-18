@@ -277,8 +277,6 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final installed = ref.watch(installedVersionProvider).value;
     final updateState = supportsAppUpdates
         ? ref.watch(appUpdateProvider)
@@ -286,105 +284,175 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.about)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // App Icon
-                Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: Icon(
-                    Icons.lock_rounded,
-                    size: 48,
-                    color: colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                // App Name
-                Text(
-                  _appName,
-                  style: textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Version
-                Text(
-                  '${l10n.version}: ${installed?.version ?? ''}',
-                  style: textTheme.bodyLarge?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                // Build Number
-                Text(
-                  '${l10n.build}: ${installed?.build ?? ''}',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                if (updateState != null) ...[
-                  _buildUpdateCard(context, updateState),
-                  const SizedBox(height: 16),
-                ],
-                // Description
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      children: [
-                        Text(
-                          l10n.appSubtitle,
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodyLarge,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          l10n.aboutDescription,
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                // Links
-                _InfoTile(
-                  icon: Icons.code_rounded,
-                  title: l10n.sourceCode,
-                  subtitle: 'GitHub',
-                  onTap: () => _openUrl(context, _githubUrl),
-                ),
-                _InfoTile(
-                  icon: Icons.bug_report_rounded,
-                  title: l10n.reportIssue,
-                  subtitle: l10n.reportIssueDescription,
-                  onTap: () => _openUrl(context, _issuesUrl),
-                ),
-                _InfoTile(
-                  icon: Icons.favorite_rounded,
-                  title: l10n.licenses,
-                  subtitle: 'Apache License 2.0',
-                  onTap: () => _openUrl(context, _licenseUrl),
-                ),
-              ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 720;
+          final identity = _buildIdentity(
+            context,
+            wide: wide,
+            version: installed?.version.toString(),
+            build: installed?.build,
+          );
+          final description = _buildDescription(context, wide: wide);
+          final updateCard = updateState == null
+              ? null
+              : _buildUpdateCard(context, updateState);
+          final links = _buildLinks(context);
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.symmetric(
+              horizontal: wide ? 32 : 24,
+              vertical: 24,
             ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: wide ? 960 : 480),
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 24,
+                              children: [identity, description],
+                            ),
+                          ),
+                          const SizedBox(width: 32),
+                          Expanded(
+                            flex: 3,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 16,
+                              children: [?updateCard, links],
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 24,
+                        children: [identity, ?updateCard, description, links],
+                      ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildIdentity(
+    BuildContext context, {
+    required bool wide,
+    required String? version,
+    required String? build,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final icon = Container(
+      width: 72,
+      height: 72,
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Icon(Icons.lock_rounded, size: 36, color: colors.primary),
+    );
+    final details = Column(
+      crossAxisAlignment: wide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      spacing: 4,
+      children: [
+        Text(
+          _appName,
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.bold,
           ),
         ),
+        if (version != null)
+          Text(
+            '${l10n.version}: $version',
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        if (build != null)
+          Text(
+            '${l10n.build}: $build',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+      ],
+    );
+
+    return wide
+        ? Row(
+            spacing: 16,
+            children: [
+              icon,
+              Expanded(child: details),
+            ],
+          )
+        : Column(spacing: 16, children: [icon, details]);
+  }
+
+  Widget _buildDescription(BuildContext context, {required bool wide}) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final alignment = wide ? TextAlign.start : TextAlign.center;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Text(
+          l10n.appSubtitle,
+          textAlign: alignment,
+          style: theme.textTheme.titleMedium,
+        ),
+        Text(
+          l10n.aboutDescription,
+          textAlign: alignment,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLinks(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          _InfoTile(
+            icon: Icons.code_rounded,
+            title: l10n.sourceCode,
+            subtitle: 'GitHub',
+            onTap: () => _openUrl(context, _githubUrl),
+          ),
+          const Divider(height: 1),
+          _InfoTile(
+            icon: Icons.bug_report_rounded,
+            title: l10n.reportIssue,
+            subtitle: l10n.reportIssueDescription,
+            onTap: () => _openUrl(context, _issuesUrl),
+          ),
+          const Divider(height: 1),
+          _InfoTile(
+            icon: Icons.favorite_rounded,
+            title: l10n.licenses,
+            subtitle: 'Apache License 2.0',
+            onTap: () => _openUrl(context, _licenseUrl),
+          ),
+        ],
       ),
     );
   }

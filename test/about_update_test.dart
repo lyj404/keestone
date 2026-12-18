@@ -19,7 +19,7 @@ void main() {
     var checks = 0;
     addTearDown(service.dispose);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 700);
+    tester.view.physicalSize = const Size(1024, 600);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
@@ -53,7 +53,20 @@ void main() {
     final download = find.text('下载更新');
     final check = find.widgetWithText(TextButton, '检查更新');
     final progress = find.byType(LinearProgressIndicator);
-    expect(find.text('KeeStone 1.0.7 可用'), findsOneWidget);
+    final appName = find.text('KeeStone');
+    final update = find.text('KeeStone 1.0.7 可用');
+    expect(
+      tester.getTopLeft(update).dx,
+      greaterThan(tester.getTopRight(appName).dx),
+    );
+    expect(find.text('Apache License 2.0').hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(360, 700);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(update).dy,
+      greaterThan(tester.getBottomLeft(appName).dy),
+    );
     expect(find.text('查看 GitHub 发布页'), findsOneWidget);
     expect(tester.widget<TextButton>(check).onPressed, isNotNull);
     await tester.tap(download);
