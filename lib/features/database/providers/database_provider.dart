@@ -20,7 +20,7 @@ import '../../../core/providers/expiration_reminder_provider.dart';
 import '../../autofill/providers/autofill_provider.dart';
 import '../../autofill/services/autofill_snapshot_service.dart';
 import '../../explorer/providers/explorer_provider.dart'
-    show activeEntryProvider, selectedEntriesProvider, selectedEntryProvider;
+    show activeEntryProvider, selectedEntryProvider;
 import '../../settings/data/webdav_config.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../sync/data/git_config.dart';
@@ -831,6 +831,7 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     ++_session;
     _saveInFlight = null;
     _service.close();
+    // Batch selection watches databaseProvider and resets on this change.
     state = const AsyncValue.data(null);
     _currentWebDavProfileId = null;
     _cloudRemotePath = null;
@@ -840,7 +841,6 @@ class DatabaseNotifier extends StateNotifier<AsyncValue<KdbxDatabase?>> {
     // closed (locked) database.
     _ref.read(activeEntryProvider.notifier).state = null;
     _ref.invalidate(selectedEntryProvider);
-    _ref.invalidate(selectedEntriesProvider);
     _ref.read(openedFromCloudProvider.notifier).state = false;
     _ref.read(syncStateProvider.notifier).state = SyncState.idle;
     final cleanup =

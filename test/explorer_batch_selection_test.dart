@@ -2,7 +2,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:keestone/core/widgets/entry_list_tile.dart';
 import 'package:keestone/features/database/data/database_service.dart';
 import 'package:keestone/features/database/providers/database_provider.dart';
@@ -74,7 +76,11 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  Future<void> openExplorer(WidgetTester tester, double width) async {
+  Future<void> openExplorer(
+    WidgetTester tester,
+    double width, {
+    Widget? app,
+  }) async {
     tester.view.physicalSize = Size(width, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -90,12 +96,14 @@ void main() {
           gitSettingsServiceProvider.overrideWithValue(git),
           s3SettingsServiceProvider.overrideWithValue(s3),
         ],
-        child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: Locale('en'),
-          home: ExplorerScreen(),
-        ),
+        child:
+            app ??
+            const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale('en'),
+              home: ExplorerScreen(),
+            ),
       ),
     );
     await tester.pumpAndSettle();
@@ -149,6 +157,51 @@ void main() {
     expectSelectionCleared();
     notifier.publishDatabase(original);
     expectSelectionCleared();
+  });
+
+  testWidgets('closing from the explorer clears the active batch selection', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'backup_auto_enabled': 'false'});
+    await tester.runAsync(service.save);
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const ExplorerScreen()),
+        GoRoute(path: '/welcome', builder: (_, _) => const Text('Welcome')),
+      ],
+    );
+    addTearDown(router.dispose);
+    await openExplorer(
+      tester,
+      1200,
+      app: MaterialApp.router(
+        routerConfig: router,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+      ),
+    );
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ExplorerScreen)),
+      listen: false,
+    );
+    container.read(isMultiSelectModeProvider.notifier).state = true;
+    container.read(selectedEntriesProvider.notifier).state = {
+      service.db!.root.entries.first,
+    };
+    await tester.pumpAndSettle();
+    expect(container.read(selectedEntriesProvider), isNotEmpty);
+
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Close Database'));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Welcome'), findsOneWidget);
+    expect(service.isOpen, isFalse);
+    expect(container.read(databaseProvider).requireValue, isNull);
+    expect(container.read(selectedEntriesProvider), isEmpty);
+    expect(container.read(isMultiSelectModeProvider), isFalse);
   });
 
   testWidgets('mobile Home searches the vault and Favorites has its own tab', (

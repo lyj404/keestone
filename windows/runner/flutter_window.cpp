@@ -97,6 +97,22 @@ bool FlutterWindow::OnCreate() {
         result->NotImplemented();
       });
 
+  window_lifecycle_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "keestone/window_lifecycle",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_lifecycle_channel_->SetMethodCallHandler(
+      [](const auto& call, auto result) {
+        if (call.method_name() != "quit") {
+          result->NotImplemented();
+          return;
+        }
+        result->Success();
+        // Let the runner destroy the engine after the platform callback returns.
+        // nativeapi 0.5 can destroy it inside an FFI close-event callback.
+        ::PostQuitMessage(0);
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -133,6 +149,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   AutoTypeWindow::Shutdown();
   browser_integration_channel_.reset();
+  window_lifecycle_channel_.reset();
   window_theme_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

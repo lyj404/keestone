@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show MethodChannel, rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/legacy.dart';
@@ -132,6 +132,8 @@ class KeeStoneAppWrapper extends ConsumerStatefulWidget {
 
 class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
     with WindowListener {
+  static const _windowsLifecycle = MethodChannel('keestone/window_lifecycle');
+
   bool _trayInitialized = false;
   bool _closing = false;
   bool _quitting = false;
@@ -362,9 +364,10 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
   }
 
   Future<void> _terminateApp() async {
+    if (_quitting) return;
     _quitting = true;
-    await _cancelAutoTypePicker();
     try {
+      await _cancelAutoTypePicker();
       final saved = await _persistDirtyDatabase();
       if (!saved) {
         final discard = await _confirmDiscardUnsaved();
@@ -381,10 +384,16 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
       try {
         NotificationService().dispose();
       } catch (_) {}
-      await windowManager.setPreventClose(false);
-      await windowManager.close();
-    } catch (_) {
+      if (Platform.isWindows) {
+        await _windowsLifecycle.invokeMethod<void>('quit');
+      } else {
+        await windowManager.setPreventClose(false);
+        await windowManager.close();
+      }
+    } catch (error, stackTrace) {
       _quitting = false;
+      _closing = false;
+      log.e('Failed to quit KeeStone', error: error, stackTrace: stackTrace);
     }
   }
 
@@ -405,7 +414,7 @@ class _KeeStoneAppWrapperState extends ConsumerState<KeeStoneAppWrapper>
   void onWindowClose() async {
     // The close event can fire again while the (async) handling below is in
     // progress; without a guard the dialog and exit sequence would run twice.
-    if (_closing) return;
+    if (_closing || _quitting) return;
     _closing = true;
     await _cancelAutoTypePicker();
     try {

@@ -34,6 +34,8 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_theme_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_lifecycle_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       browser_integration_channel_;
 };
 

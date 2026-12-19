@@ -194,35 +194,12 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Clay lock icon
-                      Container(
+                      Image.asset(
+                        'assets/icons/app_icon.png',
                         width: 72,
                         height: 72,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              colorScheme.primary.withValues(alpha: 0.15),
-                              colorScheme.tertiary.withValues(alpha: 0.1),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(22),
-                          boxShadow: [
-                            BoxShadow(
-                              color: colorScheme.primary.withValues(
-                                alpha: 0.12,
-                              ),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          Icons.lock_rounded,
-                          size: 34,
-                          color: colorScheme.primary,
-                        ),
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
                       ),
                       const SizedBox(height: 20),
                       Text(
