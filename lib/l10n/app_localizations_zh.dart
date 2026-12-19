@@ -399,6 +399,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchEntries => '搜索条目...';
 
   @override
+  String get clearSearch => '清除搜索';
+
+  @override
   String get enterKeywords => '输入关键词搜索';
 
   @override

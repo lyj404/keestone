@@ -310,15 +310,16 @@ class _WideLayout extends ConsumerWidget {
                               contentPadding: EdgeInsets.zero,
                             ),
                           ),
-                          PopupMenuItem(
-                            value: 'about',
-                            child: ListTile(
-                              leading: const Icon(Icons.info_outline_rounded),
-                              title: Text(l10n.about),
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
+                          if (!ClayLayout.isDesktopPlatform(context))
+                            PopupMenuItem(
+                              value: 'about',
+                              child: ListTile(
+                                leading: const Icon(Icons.info_outline_rounded),
+                                title: Text(l10n.about),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
                             ),
-                          ),
                           PopupMenuItem(
                             value: 'close',
                             child: ListTile(

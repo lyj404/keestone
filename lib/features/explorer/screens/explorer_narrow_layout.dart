@@ -18,9 +18,8 @@ class _NarrowLayout extends ConsumerStatefulWidget {
   final ValueChanged<KdbxEntry> onDeleteEntry;
   final ValueChanged<KdbxEntry>? onRestoreEntry;
   final ValueChanged<KdbxEntry>? onMoveEntry;
-  final ValueChanged<KdbxEntry>? onToggleFavoriteEntry;
+  final ValueChanged<KdbxEntry> onToggleFavoriteEntry;
   final ValueChanged<KdbxEntry>? onTogglePinEntry;
-  final VoidCallback? onToggleFavoritesView;
   final ValueChanged<KdbxGroup>? onDeleteGroup;
   final ValueChanged<KdbxGroup>? onRenameGroup;
   final ValueChanged<KdbxGroup>? onRestoreGroup;
@@ -29,7 +28,6 @@ class _NarrowLayout extends ConsumerStatefulWidget {
   final VoidCallback? onAddGroup;
   final VoidCallback onSave;
   final VoidCallback onClose;
-  final VoidCallback onSearch;
   final VoidCallback? onPop;
   final VoidCallback? onImportCsv;
   final VoidCallback? onExportCsv;
@@ -65,9 +63,8 @@ class _NarrowLayout extends ConsumerStatefulWidget {
     required this.onDeleteEntry,
     this.onRestoreEntry,
     this.onMoveEntry,
-    this.onToggleFavoriteEntry,
+    required this.onToggleFavoriteEntry,
     this.onTogglePinEntry,
-    this.onToggleFavoritesView,
     this.onDeleteGroup,
     this.onRenameGroup,
     this.onRestoreGroup,
@@ -76,7 +73,6 @@ class _NarrowLayout extends ConsumerStatefulWidget {
     this.onAddGroup,
     required this.onSave,
     required this.onClose,
-    required this.onSearch,
     this.onPop,
     this.onImportCsv,
     this.onExportCsv,
@@ -103,14 +99,22 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
   final _searchController = TextEditingController();
   final _totpService = TotpService();
   final _totpTabKey = GlobalKey();
+  late final DatabaseService _databaseService;
+  Timer? _searchDebounce;
+  String _searchQuery = '';
   bool _fabExpanded = false;
 
-  bool get _showFavoritesView => ref.watch(favoritesViewProvider);
+  @override
+  void initState() {
+    super.initState();
+    _databaseService = ref.read(databaseServiceProvider);
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
     _searchDebounce?.cancel();
+    if (_searchQuery.isNotEmpty) _databaseService.clearSearchIndex();
     super.dispose();
   }
 
@@ -126,8 +130,6 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final brightness = Theme.of(context).brightness;
-    final isDark = brightness == Brightness.dark;
     final tabIndex = ref.watch(mobileTabIndexProvider);
 
     return Scaffold(
@@ -135,20 +137,19 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
       body: GestureDetector(
         onTap: _closeFab,
         behavior: HitTestBehavior.translucent,
-        child: _buildBody(context, l10n, colorScheme, isDark, tabIndex),
+        child: _buildBody(l10n, colorScheme, tabIndex),
       ),
       bottomNavigationBar: NavigationBar(
         backgroundColor: colorScheme.surface,
         indicatorColor: colorScheme.primaryContainer,
         selectedIndex: tabIndex,
         onDestinationSelected: (i) {
+          if (i != tabIndex) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            _clearSearch();
+          }
           ref.read(mobileTabIndexProvider.notifier).state = i;
           _closeFab();
-          if (i == 2) {
-            _searchDebounce?.cancel();
-            _searchController.clear();
-            ref.read(searchQueryProvider.notifier).state = '';
-          }
         },
         height: 68,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -172,13 +173,13 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
             label: l10n.totpTab,
           ),
           NavigationDestination(
-            icon: const Icon(Icons.search_rounded, size: 22),
+            icon: const Icon(Icons.star_outline_rounded, size: 22),
             selectedIcon: Icon(
-              Icons.search_rounded,
+              Icons.star_rounded,
               size: 22,
               color: colorScheme.primary,
             ),
-            label: l10n.searchTab,
+            label: l10n.favorites,
           ),
           NavigationDestination(
             icon: const Icon(Icons.settings_outlined, size: 22),
@@ -231,7 +232,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           ],
         );
       case 2:
-        return _buildSearchAppBar(context, l10n, colorScheme);
+        return AppBar(title: Text(l10n.favorites));
       case 3:
         return AppBar(title: Text(l10n.settings));
       default:
@@ -297,36 +298,19 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           : null,
       title: Text(widget.breadcrumbs.last, overflow: TextOverflow.ellipsis),
       actions: [
-        if (!compactActions && widget.onToggleFavoritesView != null)
-          IconButton(
-            icon: Icon(
-              _showFavoritesView
-                  ? Icons.star_rounded
-                  : Icons.star_outline_rounded,
-              size: 20,
-              color: _showFavoritesView
-                  ? const Color(0xFFF59E0B)
-                  : colorScheme.onSurfaceVariant,
-            ),
-            tooltip: l10n.favorites,
-            onPressed: widget.onToggleFavoritesView,
-          ),
         if (!compactActions && widget.isOpenedFromCloud)
           IconButton(
             icon: const Icon(Icons.sync_rounded, size: 20),
             tooltip: l10n.syncFromCloud,
             onPressed: () => _syncFromCloud(context),
           ),
-        _SortButton(
-          sortOption: widget.sortOption,
-          onSortChanged: widget.onSortChanged,
-        ),
-        if (!_showFavoritesView) const _TagFilterButton(),
-        IconButton(
-          icon: const Icon(Icons.search_rounded, size: 20),
-          tooltip: l10n.search,
-          onPressed: () => ref.read(mobileTabIndexProvider.notifier).state = 2,
-        ),
+        if (_searchQuery.isEmpty) ...[
+          _SortButton(
+            sortOption: widget.sortOption,
+            onSortChanged: widget.onSortChanged,
+          ),
+          const _TagFilterButton(),
+        ],
         IconButton(
           icon: widget.isSaving
               ? SizedBox(
@@ -351,32 +335,16 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           tooltip: l10n.more,
           onSelected: (v) {
             switch (v) {
-              case 'favorites':
-                widget.onToggleFavoritesView?.call();
               case 'sync_up':
                 _syncToCloud(context);
               case 'sync_down':
                 _syncFromCloud(context);
               case 'batch_select':
+                _clearSearch();
                 widget.onToggleMultiSelect();
             }
           },
           itemBuilder: (_) => [
-            if (compactActions && widget.onToggleFavoritesView != null)
-              PopupMenuItem(
-                value: 'favorites',
-                child: ListTile(
-                  leading: Icon(
-                    _showFavoritesView
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                  ),
-                  title: Text(l10n.favorites),
-                  selected: _showFavoritesView,
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
             if (widget.canSyncToCloud)
               PopupMenuItem(
                 value: 'sync_up',
@@ -412,15 +380,12 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
     );
   }
 
-  PreferredSizeWidget _buildSearchAppBar(
-    BuildContext context,
-    AppLocalizations l10n,
-    ColorScheme colorScheme,
-  ) {
-    return AppBar(
-      title: TextField(
+  Widget _buildSearchField(AppLocalizations l10n, ColorScheme colorScheme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: TextField(
         controller: _searchController,
-        autofocus: true,
+        textInputAction: TextInputAction.search,
         style: TextStyle(fontSize: 15, color: colorScheme.onSurface),
         decoration: InputDecoration(
           hintText: l10n.searchEntries,
@@ -433,6 +398,16 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
             Icons.search_rounded,
             size: 20,
             color: colorScheme.onSurfaceVariant,
+          ),
+          suffixIcon: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _searchController,
+            builder: (context, value, _) => value.text.isEmpty
+                ? const SizedBox.shrink()
+                : IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    tooltip: l10n.clearSearch,
+                    onPressed: _clearSearch,
+                  ),
           ),
           filled: true,
           fillColor: colorScheme.surfaceContainerHighest.withValues(
@@ -449,29 +424,45 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
         ),
         onChanged: _onSearchChanged,
+        onSubmitted: _applySearch,
       ),
     );
   }
 
-  Timer? _searchDebounce;
-
   void _onSearchChanged(String value) {
+    _closeFab();
     _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
-      ref.read(searchQueryProvider.notifier).state = value;
-    });
+    if (value.trim().isEmpty) {
+      _applySearch('');
+    } else {
+      _searchDebounce = Timer(
+        const Duration(milliseconds: 300),
+        () => _applySearch(value),
+      );
+    }
+  }
+
+  void _applySearch(String value) {
+    _searchDebounce?.cancel();
+    final query = value.trim();
+    if (_searchQuery == query) return;
+    if (query.isEmpty) _databaseService.clearSearchIndex();
+    setState(() => _searchQuery = query);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _applySearch('');
   }
 
   Widget _buildBody(
-    BuildContext context,
     AppLocalizations l10n,
     ColorScheme colorScheme,
-    bool isDark,
     int tabIndex,
   ) {
     switch (tabIndex) {
       case 0:
-        return _buildEntriesTab(context, l10n, colorScheme, isDark);
+        return _buildEntriesTab(l10n, colorScheme);
       case 1:
         return _MobileTotpTab(
           key: _totpTabKey,
@@ -479,7 +470,14 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           totpService: _totpService,
         );
       case 2:
-        return _MobileSearchTab(onEntryOpen: widget.onEntryOpen);
+        return FavoritesView(
+          mobileStyle: true,
+          selectedEntry: widget.selectedEntry,
+          onEntrySelect: widget.onEntrySelect,
+          onEntryOpen: widget.onEntryOpen,
+          onDeleteEntry: widget.onDeleteEntry,
+          onToggleFavoriteEntry: widget.onToggleFavoriteEntry,
+        );
       case 3:
         return _MobileToolsPanel(
           isOpenedFromCloud: widget.isOpenedFromCloud,
@@ -496,47 +494,41 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
     }
   }
 
-  Widget _buildEntriesTab(
-    BuildContext context,
-    AppLocalizations l10n,
-    ColorScheme colorScheme,
-    bool isDark,
-  ) {
+  Widget _buildEntriesTab(AppLocalizations l10n, ColorScheme colorScheme) {
     return Column(
       children: [
         if (widget.isOpenedFromCloud && widget.isCloudOfflineMode)
           _CloudOfflineBanner(reason: widget.cloudOfflineReason),
-        if (!_showFavoritesView) _TagFilterBar(),
+        if (!widget.isMultiSelect) _buildSearchField(l10n, colorScheme),
+        if (_searchQuery.isEmpty) const _TagFilterBar(),
         Expanded(
-          child: _showFavoritesView
-              ? FavoritesView(
-                  mobileStyle: true,
+          child: _searchQuery.isNotEmpty
+              ? _MobileSearchResults(
+                  query: _searchQuery,
+                  onEntryOpen: widget.onEntryOpen,
+                )
+              : _MobileEntryListBody(
+                  currentGroup: widget.currentGroup,
+                  entries: widget.entries,
                   selectedEntry: widget.selectedEntry,
+                  onGroupTap: widget.onGroupTap,
                   onEntrySelect: widget.onEntrySelect,
                   onEntryOpen: widget.onEntryOpen,
                   onDeleteEntry: widget.onDeleteEntry,
-                  onToggleFavoriteEntry: widget.onToggleFavoriteEntry ?? (_) {},
-                )
-              : _MobileEntryListBody(
-            currentGroup: widget.currentGroup,
-            entries: widget.entries,
-            selectedEntry: widget.selectedEntry,
-            onGroupTap: widget.onGroupTap,
-            onEntrySelect: widget.onEntrySelect,
-            onEntryOpen: widget.onEntryOpen,
-            onDeleteEntry: widget.onDeleteEntry,
-            onRestoreEntry: widget.onRestoreEntry,
-            onMoveEntry: widget.onMoveEntry,
-            onToggleFavoriteEntry: widget.onToggleFavoriteEntry,
-            onTogglePinEntry: widget.onTogglePinEntry,
-            onDeleteGroup: widget.onDeleteGroup,
-            onRenameGroup: widget.onRenameGroup,
-            onRestoreGroup: widget.onRestoreGroup,
-            onPermanentDeleteGroup: widget.onPermanentDeleteGroup,
-            isMultiSelect: widget.isMultiSelect,
-            selectedEntries: widget.selectedEntries,
-            onToggleEntrySelection: widget.onToggleEntrySelection,
-          ),
+                  onRestoreEntry: widget.onRestoreEntry,
+                  onMoveEntry: widget.onMoveEntry,
+                  onToggleFavoriteEntry: widget.isRecycleBin
+                      ? null
+                      : widget.onToggleFavoriteEntry,
+                  onTogglePinEntry: widget.onTogglePinEntry,
+                  onDeleteGroup: widget.onDeleteGroup,
+                  onRenameGroup: widget.onRenameGroup,
+                  onRestoreGroup: widget.onRestoreGroup,
+                  onPermanentDeleteGroup: widget.onPermanentDeleteGroup,
+                  isMultiSelect: widget.isMultiSelect,
+                  selectedEntries: widget.selectedEntries,
+                  onToggleEntrySelection: widget.onToggleEntrySelection,
+                ),
         ),
         if (widget.selectedEntry != null &&
             !Platform.isAndroid &&
@@ -552,7 +544,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
     ColorScheme colorScheme,
     int tabIndex,
   ) {
-    if (tabIndex != 0) return null;
+    if (tabIndex != 0 || _searchQuery.isNotEmpty) return null;
     if (widget.currentGroup == null) return null;
     if (widget.onAddEntry == null && widget.onAddGroup == null) return null;
 

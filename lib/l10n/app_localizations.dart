@@ -848,6 +848,12 @@ abstract class AppLocalizations {
   /// **'搜索条目...'**
   String get searchEntries;
 
+  /// No description provided for @clearSearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除搜索'**
+  String get clearSearch;
+
   /// No description provided for @enterKeywords.
   ///
   /// In zh, this message translates to:

@@ -29,7 +29,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../entry/widgets/custom_fields_editor.dart';
 import '../../entry/widgets/username_suggest_field.dart';
 import '../../database/data/database_service.dart'
-    show SyncAuditChange, SyncAuditReport;
+    show DatabaseService, SyncAuditChange, SyncAuditReport;
 import '../../database/providers/database_provider.dart';
 import '../../favorite/data/favorite_service.dart';
 import '../../favorite/widgets/favorites_view.dart';
@@ -222,9 +222,8 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
     void onEntryOpen(KdbxEntry entry) {
       ref.read(selectedEntryProvider.notifier).state = entry;
       ref.read(activeEntryProvider.notifier).state = entry;
-      final path = currentGroup != null
-          ? service.getGroupPath(currentGroup)
-          : '';
+      final group = entry.parent ?? currentGroup;
+      final path = group == null ? '' : service.getGroupPath(group);
       final encodedUuid = Uri.encodeComponent(entry.uuid.string);
       log.d(
         '[Explorer] onEntryOpen uuid=${entry.uuid.string} groupPath="$path" entryParent=${entry.parent?.name}',
@@ -378,25 +377,19 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
         },
         onEntrySelect: onEntrySelect,
         onEntryOpen: onEntryOpen,
-        onDeleteEntry: isRecycleBin
-            ? (entry) => _permanentDeleteEntry(context, ref, entry)
-            : (entry) => _deleteEntry(context, ref, entry),
+        onDeleteEntry: (entry) => service.isInRecycleBin(entry)
+            ? _permanentDeleteEntry(context, ref, entry)
+            : _deleteEntry(context, ref, entry),
         onRestoreEntry: isRecycleBin
             ? (entry) => _restoreEntry(context, ref, entry)
             : null,
         onMoveEntry: isRecycleBin
             ? null
             : (entry) => _moveEntry(context, ref, entry, currentGroup!),
-        onToggleFavoriteEntry: isRecycleBin
-            ? null
-            : (entry) => _toggleFavorite(context, ref, entry),
+        onToggleFavoriteEntry: (entry) => _toggleFavorite(context, ref, entry),
         onTogglePinEntry: isRecycleBin
             ? null
             : (entry) => _togglePin(context, ref, entry),
-        onToggleFavoritesView: isRecycleBin
-            ? null
-            : () => ref.read(favoritesViewProvider.notifier).state =
-                  !ref.read(favoritesViewProvider),
         onDeleteGroup: isRecycleBin
             ? null
             : (group) => _deleteGroup(context, ref, group),
@@ -417,7 +410,6 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
             : () => _showAddGroupSheet(context, ref, currentGroup!),
         onSave: () => _save(context, ref),
         onClose: () => _close(context, ref),
-        onSearch: () => context.push('/search'),
         onPop: _popPath(ref),
         onImportCsv: () => _importCsv(context, ref),
         onExportCsv: () => _exportCsv(context, ref),

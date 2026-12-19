@@ -23,6 +23,7 @@ import '../../../core/providers/biometric_provider.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../core/services/log_export_service.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../about/screens/about_screen.dart';
 import '../../autofill/providers/autofill_provider.dart';
 import '../../autofill/services/autofill_control.dart';
 import '../../browser_integration/browser_integration_card.dart';
@@ -148,6 +149,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isDesktop = ClayLayout.isDesktopPlatform(context);
 
     // Desktop: category sidebar + detail panes. Mobile: single column.
     if (ClayLayout.isWide(context)) {
@@ -192,6 +194,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               label: l10n.settingsCategoryDatabase,
               content: _pane(context, _databaseCards()),
             ),
+            if (isDesktop)
+              _SettingsCategorySpec(
+                icon: Icons.info_outline_rounded,
+                label: l10n.about,
+                content: const AboutScreen(embedded: true),
+                deferBuild: true,
+              ),
           ],
         ),
       );
@@ -208,6 +217,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ..._withGaps(_syncCards()),
       const SizedBox(height: 16),
       ..._withGaps(_databaseCards()),
+      if (isDesktop) ...[
+        const SizedBox(height: 16),
+        SectionCard(
+          padding: EdgeInsets.zero,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: Text(l10n.about),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push('/about'),
+            ),
+          ],
+        ),
+      ],
     ];
 
     return Scaffold(

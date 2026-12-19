@@ -71,7 +71,5 @@ final favoritesProvider = Provider.autoDispose<List<KdbxEntry>>((ref) {
   ];
 });
 
-/// Whether the explorer is showing the dedicated favorites view (instead of
-/// the current group's entries). Toggled by the star icon button on desktop
-/// (sidebar) and mobile (entries app bar).
+/// Whether the desktop explorer is showing favorites instead of group entries.
 final favoritesViewProvider = StateProvider<bool>((ref) => false);

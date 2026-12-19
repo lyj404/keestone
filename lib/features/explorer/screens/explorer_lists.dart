@@ -436,24 +436,21 @@ class _MobileGroupTile extends StatelessWidget {
   }
 }
 
-// ─── Mobile TOTP tab ────────────────────────────────────────────────────
-
-class _MobileSearchTab extends ConsumerWidget {
+class _MobileSearchResults extends ConsumerWidget {
+  final String query;
   final ValueChanged<KdbxEntry> onEntryOpen;
 
-  const _MobileSearchTab({required this.onEntryOpen});
+  const _MobileSearchResults({required this.query, required this.onEntryOpen});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final results = ref.watch(searchResultsProvider);
-    final query = ref.watch(searchQueryProvider);
-    final service = ref.read(databaseServiceProvider);
+    final results = ref.watch(searchResultsForQueryProvider(query));
     final l10n = AppLocalizations.of(context)!;
 
     if (results.isEmpty) {
       return EmptyState(
-        icon: Icons.search_rounded,
-        message: l10n.enterKeywords,
+        icon: Icons.search_off_rounded,
+        message: l10n.noResults,
       );
     }
 
@@ -465,22 +462,14 @@ class _MobileSearchTab extends ConsumerWidget {
       itemBuilder: (ctx, i) {
         final result = results[i];
         final entry = result.entry;
-        final groupPath = entry.parent != null
-            ? service.getGroupPath(entry.parent!)
-            : '';
         return RepaintBoundary(
           child: EntryListTile(
             key: ValueKey(entry.uuid),
             entry: entry,
             mobileStyle: true,
             query: query,
-            onTap: () {},
-            onOpen: () {
-              final encodedUuid = Uri.encodeComponent(entry.uuid.string);
-              context.push(
-                '/entry/detail?uuid=$encodedUuid&groupPath=${Uri.encodeComponent(groupPath)}',
-              );
-            },
+            onTap: () => onEntryOpen(entry),
+            onOpen: () => onEntryOpen(entry),
           ),
         );
       },
@@ -618,13 +607,14 @@ class _MobileToolsPanel extends StatelessWidget {
                 title: l10n.settings,
                 onTap: () => context.push('/settings'),
               ),
-              _ToolTile(
-                icon: Icons.info_outline_rounded,
-                iconBg: colorScheme.surfaceContainerLow,
-                iconColor: colorScheme.onSurfaceVariant,
-                title: l10n.about,
-                onTap: () => context.push('/about'),
-              ),
+              if (!ClayLayout.isDesktopPlatform(context))
+                _ToolTile(
+                  icon: Icons.info_outline_rounded,
+                  iconBg: colorScheme.surfaceContainerLow,
+                  iconColor: colorScheme.onSurfaceVariant,
+                  title: l10n.about,
+                  onTap: () => context.push('/about'),
+                ),
             ],
           ),
           const SizedBox(height: 16),

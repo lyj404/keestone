@@ -5,11 +5,13 @@ class _SettingsCategorySpec {
   final IconData icon;
   final String label;
   final Widget content;
+  final bool deferBuild;
 
   const _SettingsCategorySpec({
     required this.icon,
     required this.label,
     required this.content,
+    this.deferBuild = false,
   });
 }
 
@@ -27,6 +29,7 @@ class _SettingsWideLayout extends StatefulWidget {
 
 class _SettingsWideLayoutState extends State<_SettingsWideLayout> {
   int _selectedIndex = 0;
+  final _visited = <int>{0};
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +56,10 @@ class _SettingsWideLayoutState extends State<_SettingsWideLayout> {
                   icon: widget.categories[i].icon,
                   label: widget.categories[i].label,
                   selected: i == _selectedIndex,
-                  onTap: () => setState(() => _selectedIndex = i),
+                  onTap: () => setState(() {
+                    _selectedIndex = i;
+                    _visited.add(i);
+                  }),
                 ),
             ],
           ),
@@ -62,7 +68,11 @@ class _SettingsWideLayoutState extends State<_SettingsWideLayout> {
           child: IndexedStack(
             index: _selectedIndex,
             children: [
-              for (final category in widget.categories) category.content,
+              for (var i = 0; i < widget.categories.length; i++)
+                if (!widget.categories[i].deferBuild || _visited.contains(i))
+                  widget.categories[i].content
+                else
+                  const SizedBox.shrink(),
             ],
           ),
         ),

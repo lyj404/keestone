@@ -155,6 +155,7 @@
   "hide": "隐藏",
   "show": "显示",
   "searchEntries": "搜索条目...",
+  "clearSearch": "清除搜索",
   "enterKeywords": "输入关键词搜索",
   "noResults": "未找到匹配结果",
   "autotypePickTitle": "AutoType 选择条目",

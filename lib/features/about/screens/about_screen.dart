@@ -12,7 +12,9 @@ import '../../database/providers/database_provider.dart';
 import '../app_update_service.dart';
 
 class AboutScreen extends ConsumerStatefulWidget {
-  const AboutScreen({super.key});
+  final bool embedded;
+
+  const AboutScreen({super.key, this.embedded = false});
 
   @override
   ConsumerState<AboutScreen> createState() => _AboutScreenState();
@@ -51,6 +53,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
               final confirmed = await showDialog<bool>(
                 context: context,
                 builder: (context) => AlertDialog(
+                  scrollable: true,
                   title: Text(l10n.installAppUpdate),
                   content: Text(
                     Platform.isWindows
@@ -58,13 +61,33 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                         : l10n.installAppUpdateBody,
                   ),
                   actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: Text(l10n.cancel),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      child: Text(l10n.installAppUpdate),
+                    SizedBox(
+                      width: 320,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [
+                          FilledButton(
+                            onPressed: () => Navigator.of(context).pop(true),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                            ),
+                            child: Text(
+                              l10n.installAppUpdate,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(context).pop(false),
+                            child: Text(l10n.cancel),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -282,65 +305,68 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
         ? ref.watch(appUpdateProvider)
         : null;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.about)),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 720;
-          final identity = _buildIdentity(
-            context,
-            wide: wide,
-            version: installed?.version.toString(),
-            build: installed?.build,
-          );
-          final description = _buildDescription(context, wide: wide);
-          final updateCard = updateState == null
-              ? null
-              : _buildUpdateCard(context, updateState);
-          final links = _buildLinks(context);
+    final body = LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 720;
+        final identity = _buildIdentity(
+          context,
+          wide: wide,
+          version: installed?.version.toString(),
+          build: installed?.build,
+        );
+        final description = _buildDescription(context, wide: wide);
+        final updateCard = updateState == null
+            ? null
+            : _buildUpdateCard(context, updateState);
+        final links = _buildLinks(context);
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: wide ? 32 : 24,
-              vertical: 24,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: wide ? 960 : 480),
-                child: wide
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 24,
-                              children: [identity, description],
-                            ),
+        return SingleChildScrollView(
+          padding: EdgeInsets.symmetric(
+            horizontal: wide ? 32 : 24,
+            vertical: 24,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 960 : 480),
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 24,
+                            children: [identity, description],
                           ),
-                          const SizedBox(width: 32),
-                          Expanded(
-                            flex: 3,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 16,
-                              children: [?updateCard, links],
-                            ),
+                        ),
+                        const SizedBox(width: 32),
+                        Expanded(
+                          flex: 3,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 16,
+                            children: [?updateCard, links],
                           ),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 24,
-                        children: [identity, ?updateCard, description, links],
-                      ),
-              ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 24,
+                      children: [identity, ?updateCard, description, links],
+                    ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
+    return widget.embedded
+        ? body
+        : Scaffold(
+            appBar: AppBar(title: Text(l10n.about)),
+            body: body,
+          );
   }
 
   Widget _buildIdentity(
@@ -352,14 +378,12 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final icon = Container(
+    final logo = Image.asset(
+      'assets/icons/app_icon.png',
       width: 72,
       height: 72,
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Icon(Icons.lock_rounded, size: 36, color: colors.primary),
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
     );
     final details = Column(
       crossAxisAlignment: wide
@@ -394,11 +418,11 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
         ? Row(
             spacing: 16,
             children: [
-              icon,
+              logo,
               Expanded(child: details),
             ],
           )
-        : Column(spacing: 16, children: [icon, details]);
+        : Column(spacing: 16, children: [logo, details]);
   }
 
   Widget _buildDescription(BuildContext context, {required bool wide}) {

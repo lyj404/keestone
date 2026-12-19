@@ -9,8 +9,7 @@ import '../../../core/widgets/entry_list_tile.dart';
 import '../../database/providers/database_provider.dart';
 import '../../favorite/data/favorite_service.dart';
 
-/// Dedicated favorites view, shown in place of the group entry list when the
-/// user toggles the star icon button (desktop sidebar / mobile app bar).
+/// Dedicated favorites view opened from the desktop sidebar or mobile tab bar.
 /// Lists every favorited entry vault-wide with its group path.
 class FavoritesView extends ConsumerWidget {
   final KdbxEntry? selectedEntry;

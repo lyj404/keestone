@@ -13,18 +13,24 @@ final searchQueryProvider = StateProvider<String>((ref) => '');
 const searchResultLimit = 200;
 
 final searchResultsProvider = Provider.autoDispose<List<SearchResult>>((ref) {
-  final query = ref.watch(searchQueryProvider);
-  // Re-run after database swaps (open/reload/cloud sync) and after any
-  // mutation (add/edit/delete) so results stay in sync with current state.
-  ref.watch(databaseProvider);
-  ref.watch(explorerListRevisionProvider);
-  final service = ref.read(databaseServiceProvider);
-  if (query.isEmpty) {
-    // No active search: drop the lowercase index. It duplicates the text of
-    // every entry, so it should only exist while a search session is live;
-    // the next search rebuilds it on demand.
-    service.clearSearchIndex();
-    return [];
-  }
-  return service.search(query, limit: searchResultLimit);
+  return ref.watch(
+    searchResultsForQueryProvider(ref.watch(searchQueryProvider)),
+  );
 });
+
+final searchResultsForQueryProvider = Provider.autoDispose
+    .family<List<SearchResult>, String>((ref, query) {
+      // Re-run after database swaps (open/reload/cloud sync) and after any
+      // mutation (add/edit/delete) so results stay in sync with current state.
+      ref.watch(databaseProvider);
+      ref.watch(explorerListRevisionProvider);
+      final service = ref.read(databaseServiceProvider);
+      if (query.isEmpty) {
+        // No active search: drop the lowercase index. It duplicates the text of
+        // every entry, so it should only exist while a search session is live;
+        // the next search rebuilds it on demand.
+        service.clearSearchIndex();
+        return [];
+      }
+      return service.search(query, limit: searchResultLimit);
+    });

@@ -151,8 +151,69 @@ void main() {
     expectSelectionCleared();
   });
 
+  testWidgets('mobile Home searches the vault and Favorites has its own tab', (
+    tester,
+  ) async {
+    final group = service.createGroup(service.db!.root, 'Accounts');
+    final entry = service.createEntry(group);
+    entry.fields['Title'] = KdbxTextField.fromText(text: 'Nested account');
+    await openExplorer(tester, 390);
+
+    final search = find.byType(TextField);
+    final favorites = find.widgetWithText(NavigationDestination, 'Favorites');
+    final home = find.widgetWithText(NavigationDestination, 'Home');
+    expect(search, findsOneWidget);
+    expect(find.widgetWithText(NavigationDestination, 'Search'), findsNothing);
+    expect(find.text('Nested account'), findsNothing);
+
+    await tester.enterText(search, 'Nested account');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey(entry.uuid)), findsOneWidget);
+    expect(find.text('Gamma'), findsNothing);
+
+    await tap(tester, find.byTooltip('Clear search'));
+    expect(find.widgetWithText(EntryListTile, 'Alpha'), findsOneWidget);
+
+    await tester.enterText(search, 'missing account');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('No matching results'), findsOneWidget);
+
+    await tap(tester, favorites);
+    expect(search, findsNothing);
+    await tap(tester, home);
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+
+    await tester.longPress(find.widgetWithText(EntryListTile, 'Alpha'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Add to Favorites'));
+    await tap(tester, favorites);
+    expect(find.widgetWithText(EntryListTile, 'Alpha'), findsOneWidget);
+    expect(find.widgetWithText(EntryListTile, 'Beta'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  });
+
   for (final wide in [true, false]) {
     final layout = wide ? 'wide' : 'narrow';
+    testWidgets(
+      '$layout explorer shows About in More on mobile only',
+      (tester) async {
+        await openExplorer(tester, wide ? 1200 : 390);
+        final context = tester.element(find.byType(ExplorerScreen));
+        final mobile = Theme.of(context).platform == TargetPlatform.android;
+        await tap(tester, wide ? find.byTooltip('More') : find.text('More'));
+
+        expect(find.text('Settings'), findsWidgets);
+        expect(find.text('About'), mobile ? findsOneWidget : findsNothing);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.windows,
+        TargetPlatform.android,
+      }),
+    );
+
     testWidgets('$layout explorer shows cloud upload for an enabled backend', (
       tester,
     ) async {
@@ -261,6 +322,16 @@ void main() {
       await tap(tester, filter);
       await tap(tester, option('All Tags'));
       expect(find.text('Beta'), findsOneWidget);
+      if (!wide) {
+        await tester.scrollUntilVisible(
+          find.text('Gamma'),
+          120,
+          scrollable: find.ancestor(
+            of: find.text('Beta'),
+            matching: find.byType(Scrollable),
+          ),
+        );
+      }
       expect(find.text('Gamma'), findsOneWidget);
       expect(tester.widget<IconButton>(filter).isSelected, isFalse);
       expect(tester.takeException(), isNull);

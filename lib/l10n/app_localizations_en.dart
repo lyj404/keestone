@@ -405,6 +405,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchEntries => 'Search entries...';
 
   @override
+  String get clearSearch => 'Clear search';
+
+  @override
   String get enterKeywords => 'Enter keywords to search';
 
   @override

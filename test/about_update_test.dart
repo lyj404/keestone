@@ -1,15 +1,82 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:keestone/core/theme/app_theme.dart';
 import 'package:keestone/features/about/app_update_service.dart';
 import 'package:keestone/features/about/screens/about_screen.dart';
+import 'package:keestone/features/settings/screens/settings_screen.dart';
 import 'package:keestone/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 void main() {
+  testWidgets(
+    'desktop Settings shows About in the sidebar and compact layout',
+    (tester) async {
+      const locale = Locale('zh');
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 700);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const SettingsScreen()),
+          GoRoute(path: '/about', builder: (_, _) => const AboutScreen()),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appUpdateProvider.overrideWith((_) async => null)],
+          child: MaterialApp.router(
+            routerConfig: router,
+            locale: locale,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: AppTheme.dark(locale: locale)
+                .copyWith(platform: TargetPlatform.windows),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final about = find.text('关于');
+      final aboutContent = find.byType(AboutScreen);
+      expect(about.hitTestable(), findsOneWidget);
+      expect(find.widgetWithText(ListTile, '关于'), findsNothing);
+      expect(aboutContent, findsNothing);
+
+      await tester.tap(about);
+      await tester.pumpAndSettle();
+      expect(aboutContent.hitTestable(), findsOneWidget);
+      expect(find.text('设置').hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(aboutContent).dx,
+        greaterThan(tester.getTopRight(about).dx),
+      );
+
+      await tester.tap(find.text('常规'));
+      await tester.pumpAndSettle();
+      expect(aboutContent.hitTestable(), findsNothing);
+
+      tester.view.physicalSize = const Size(650, 700);
+      await tester.pumpAndSettle();
+      final compactLink = find.widgetWithText(ListTile, '关于');
+      await tester.ensureVisible(compactLink);
+      await tester.tap(compactLink);
+      await tester.pumpAndSettle();
+      expect(aboutContent.hitTestable(), findsOneWidget);
+      expect(tester.widget<AboutScreen>(aboutContent).embedded, isFalse);
+    },
+  );
+
   testWidgets('replaces the download action with progress and install status', (
     tester,
   ) async {
@@ -91,6 +158,15 @@ void main() {
     expect(find.text('下载已校验，可以安装'), findsOneWidget);
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(progress, findsNothing);
+
+    final install = find.widgetWithText(FilledButton, '打开安装程序');
+    final cancel = find.widgetWithText(TextButton, '取消');
+    final installBounds = tester.getRect(install);
+    final cancelBounds = tester.getRect(cancel);
+    expect(installBounds.height, greaterThanOrEqualTo(48));
+    expect(installBounds.left, cancelBounds.left);
+    expect(installBounds.right, cancelBounds.right);
+    expect(installBounds.bottom, lessThan(cancelBounds.top));
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
