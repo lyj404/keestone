@@ -23,7 +23,7 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 - Android compile SDK: API 37 minimum for flutter_local_notifications
 - Android target SDK: Flutter-provided value (currently API 36)
 - Android minimum SDK: Flutter-provided value (currently API 24)
-- Android project toolchain: AGP 9.3.1, Kotlin plugin declaration 2.4.20, Gradle 9.5.0
+- Android project toolchain: AGP 9.3.2, Kotlin plugin declaration 2.4.20, Gradle 9.5.0
 - Android Kotlin: built-in Kotlin enabled (`android.builtInKotlin=true`); app no longer applies `kotlin-android`
 - `android.newDsl=false` remains until Flutter fully migrates off legacy AGP DSL types
 - Android root `build.gradle.kts` sets API 36 as the minimum plugin compile SDK for AAR metadata checks
@@ -37,4 +37,4 @@ If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is 
 
 - Before adopting Xcode 27/iOS 27, migrate the custom UIKit entry point in `ios/Runner/AppDelegate.swift` to the UIScene lifecycle.
 - When Flutter drops legacy DSL support, remove `android.newDsl=false`.
-- Validate `flutter build appbundle` with AGP 9.3.1 + Java 17 before release.
+- Validate `flutter build appbundle` with AGP 9.3.2 + Java 17 before release.
