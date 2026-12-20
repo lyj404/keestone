@@ -156,13 +156,13 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.47.2
+          flutter-version: 3.50.3
           channel: ${{ matrix.flutter_channel }}
           cache: true
 
       - run: flutter --version
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
 
       - name: Build kreepto native library
         run: cargo build --release
@@ -304,7 +304,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.47.2
+          flutter-version: 3.50.3
           channel: ${{ matrix.flutter_channel }}
           cache: true
 
@@ -312,7 +312,7 @@ jobs:
 
       - run: flutter --version
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
 
       - name: Build kreepto native library
         run: cargo build --release
@@ -441,13 +441,13 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.47.2
+          flutter-version: 3.50.3
           channel: stable
           cache: true
 
       - run: flutter --version
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
 
       - name: Build universal kreepto library
         run: sh macos/scripts/build_kreepto_macos.sh
@@ -526,6 +526,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Install Android SDK Platform 37
+        run: sdkmanager "platforms;android-37.0"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.90.0
         with:
@@ -573,7 +576,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.47.2
+          flutter-version: 3.50.3
           channel: stable
 
       - name: Decode keystore
@@ -594,7 +597,7 @@ jobs:
             printf 'storeFile=../../keestone.jks\n'
           } > android/key.properties
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
 
       - name: Bundle native libraries for Android
         run: |

@@ -10,13 +10,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.47.2
+          flutter-version: 3.50.3
           channel: stable
           cache: true
       - uses: dtolnay/rust-toolchain@1.90.0
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - run: sh macos/scripts/build_kreepto_macos.sh
       - name: Test real Keychain access
         run: flutter test integration_test/macos_keychain_test.dart -d macos

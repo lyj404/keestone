@@ -54,7 +54,7 @@ For other packages, follow the release page link or update through your package 
 
 ## Build from Source
 
-Use Flutter 3.47.x with Dart 3.13.x.
+Use Flutter 3.50.3 with Dart 3.14.3.
 
 ```bash
 git clone https://github.com/lyj404/keestone

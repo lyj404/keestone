@@ -1,4 +1,3 @@
-import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
 
 allprojects {
@@ -16,11 +15,13 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
-// Flutter plugins lag behind compileSdk; force API 36 so AAR metadata checks pass under AGP 9.
+// Raise older plugins to API 36 for AAR metadata checks, preserving higher requirements.
 gradle.afterProject {
-    if (this != rootProject) {
-        extensions.findByType(LibraryExtension::class.java)?.compileSdk = 36
-        extensions.findByType(ApplicationExtension::class.java)?.compileSdk = 36
+    extensions.findByType(LibraryExtension::class.java)?.let { android ->
+        val compileSdk = android.compileSdk ?: 0
+        if (compileSdk < 36) {
+            android.compileSdk = 36
+        }
     }
 }
 
