@@ -439,7 +439,20 @@ jobs:
           key: macos-${{ matrix.arch }}-cargo-${{ hashFiles('native/kreepto-rust/Cargo.lock', 'native/keestone-browser-host/Cargo.lock') }}
           restore-keys: macos-${{ matrix.arch }}-cargo-
 
-      - uses: subosito/flutter-action@v2
+      - name: Set up Flutter from Google storage
+        id: flutter-primary
+        continue-on-error: true
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          channel: stable
+          cache: true
+
+      - name: Set up Flutter from the mirror
+        if: steps.flutter-primary.outcome == 'failure'
+        uses: subosito/flutter-action@v2
+        env:
+          FLUTTER_STORAGE_BASE_URL: https://storage.flutter-io.cn
         with:
           flutter-version: 3.50.3
           channel: stable
@@ -526,8 +539,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install Android SDK Platform 37
-        run: sdkmanager "platforms;android-37.0"
+      - name: Set up Android SDK and Platform 37
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-37.0'
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.90.0
