@@ -2230,6 +2230,24 @@ abstract class AppLocalizations {
   /// **'移除密钥文件'**
   String get removeKeyFile;
 
+  /// No description provided for @rememberCloudKeyFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'在此设备记住密钥文件'**
+  String get rememberCloudKeyFile;
+
+  /// No description provided for @rememberCloudKeyFileDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'成功解锁后在本机保存加密副本'**
+  String get rememberCloudKeyFileDescription;
+
+  /// No description provided for @rememberCloudKeyFileSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法更新本机保存的密钥文件'**
+  String get rememberCloudKeyFileSaveFailed;
+
   /// No description provided for @setupTotp.
   ///
   /// In zh, this message translates to:

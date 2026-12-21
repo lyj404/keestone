@@ -10,6 +10,7 @@ import 'button_label.dart';
 class KeyFilePicker extends StatelessWidget {
   final Uint8List? keyData;
   final String? keyFileName;
+  final bool enabled;
   final ValueChanged<Uint8List?> onKeyDataChanged;
   final ValueChanged<String?> onKeyNameChanged;
 
@@ -17,6 +18,7 @@ class KeyFilePicker extends StatelessWidget {
     super.key,
     this.keyData,
     this.keyFileName,
+    this.enabled = true,
     required this.onKeyDataChanged,
     required this.onKeyNameChanged,
   });
@@ -53,10 +55,12 @@ class KeyFilePicker extends StatelessWidget {
                     size: 18,
                     color: colorScheme.onSurfaceVariant,
                   ),
-                  onPressed: () {
-                    onKeyDataChanged(null);
-                    onKeyNameChanged(null);
-                  },
+                  onPressed: !enabled
+                      ? null
+                      : () {
+                          onKeyDataChanged(null);
+                          onKeyNameChanged(null);
+                        },
                   tooltip: l10n.removeKeyFile,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
@@ -68,7 +72,7 @@ class KeyFilePicker extends StatelessWidget {
             ),
           )
         : OutlinedButton.icon(
-            onPressed: _pickKeyFile,
+            onPressed: enabled ? () => _pickKeyFile(context) : null,
             icon: const Icon(Icons.vpn_key_rounded, size: 18),
             label: ButtonLabel(l10n.selectKeyFile),
             style: OutlinedButton.styleFrom(
@@ -80,10 +84,11 @@ class KeyFilePicker extends StatelessWidget {
           );
   }
 
-  Future<void> _pickKeyFile() async {
+  Future<void> _pickKeyFile(BuildContext context) async {
     final file = await FilePicker.pickFile(type: FileType.any);
     if (file != null) {
       final bytes = await file.readAsBytes();
+      if (!context.mounted) return;
       onKeyDataChanged(bytes);
       onKeyNameChanged(file.name);
     }

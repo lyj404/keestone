@@ -58,6 +58,7 @@ GoRouter createAppRouter(Ref ref) => GoRouter(
         final webDavProfileId = state.uri.queryParameters['profile'];
         final syncedETag = state.uri.queryParameters['etag'];
         return UnlockScreen(
+          key: ValueKey((filePath, isCloud, webDavProfileId)),
           filePath: filePath,
           isCloud: isCloud,
           webDavProfileId: webDavProfileId,

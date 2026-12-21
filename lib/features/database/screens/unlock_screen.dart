@@ -16,6 +16,7 @@ import '../../../core/utils/logger.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../backup/data/backup_service.dart';
 import '../data/atomic_file_store.dart';
+import '../data/cloud_key_file_store.dart';
 import '../data/database_service.dart';
 import '../providers/database_provider.dart';
 
@@ -37,11 +38,16 @@ class UnlockScreen extends ConsumerStatefulWidget {
 }
 
 class _UnlockScreenState extends ConsumerState<UnlockScreen> {
+  static const _cloudKeyFiles = CloudKeyFileStore();
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   String? _error;
   Uint8List? _keyData;
   String? _keyFileName;
+  bool _rememberKeyFile = false;
+  bool _hasRememberedKeyFile = false;
+  bool _updatingKeyFile = false;
+  ({Uint8List bytes, String? name})? _keyFileToRemember;
 
   bool _biometricTriggered = false;
   bool _lastUnlockUsedBiometric = false;
@@ -58,42 +64,47 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.filePath.isEmpty) {
-      _resolveDeepLink();
-    } else {
-      _deepLinkResolved = true;
-      _filePath = widget.filePath;
-      _isCloud = widget.isCloud;
-      _webDavProfileId = widget.webDavProfileId;
-      _syncedETag = widget.syncedETag;
-    }
-    // Fire-and-forget preload: a missing/unreadable file must not surface as
-    // an unhandled async exception here — openFile reports it properly.
-    unawaited(
-      ref
-          .read(databaseProvider.notifier)
-          .preloadFile(_filePath)
-          .catchError((Object e) {
-            log.w('Preload failed for $_filePath', error: e);
-          }),
-    );
+    unawaited(_prepareUnlock());
   }
 
-  Future<void> _resolveDeepLink() async {
-    final lastOpened = await ref
-        .read(recentFilesServiceProvider)
-        .getLastOpenedFile();
-    if (!mounted) return;
-    if (lastOpened == null) {
-      context.go('/welcome');
-      return;
-    }
-    setState(() {
-      _deepLinkResolved = true;
+  Future<void> _prepareUnlock() async {
+    _filePath = widget.filePath;
+    _isCloud = widget.isCloud;
+    _webDavProfileId = widget.webDavProfileId;
+    _syncedETag = widget.syncedETag;
+    if (_filePath.isEmpty) {
+      final lastOpened = await ref
+          .read(recentFilesServiceProvider)
+          .getLastOpenedFile();
+      if (!mounted) return;
+      if (lastOpened == null) {
+        context.go('/welcome');
+        return;
+      }
       _filePath = lastOpened.path;
       _isCloud = lastOpened.isCloud;
       _webDavProfileId = lastOpened.webDavProfileId;
       _syncedETag = lastOpened.lastSyncedETag;
+    }
+    // Fire-and-forget preload: a missing/unreadable file must not surface as
+    // an unhandled async exception here — openFile reports it properly.
+    unawaited(
+      ref.read(databaseProvider.notifier).preloadFile(_filePath).catchError((
+        Object e,
+      ) {
+        log.w('Preload failed for $_filePath', error: e);
+      }),
+    );
+    final remembered = _isCloud
+        ? await _cloudKeyFiles.load(_filePath, profileId: _webDavProfileId)
+        : null;
+    if (!mounted) return;
+    setState(() {
+      _keyData = remembered?.bytes;
+      _keyFileName = remembered?.name;
+      _rememberKeyFile = remembered != null;
+      _hasRememberedKeyFile = remembered != null;
+      _deepLinkResolved = true;
     });
   }
 
@@ -113,7 +124,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     final l10n = AppLocalizations.of(context)!;
 
     // Auto-trigger biometric when provider finishes loading
-    if (bioEnabled && !_biometricTriggered) {
+    if (_deepLinkResolved && bioEnabled && !_biometricTriggered) {
       _biometricTriggered = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _biometricUnlock());
     }
@@ -135,9 +146,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
               keyFileName: _keyFileName,
             );
           }
-          context.go('/explorer');
+          unawaited(_finishUnlock());
         }
       } else if (next.hasError) {
+        _keyFileToRemember = null;
         final error = next.error!;
         log.e(
           'Unlock failed for $_filePath',
@@ -228,7 +240,19 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                         onFieldSubmitted: (_) => _unlock(),
                       ),
                       const SizedBox(height: 14),
-                      _buildKeyFilePicker(l10n, colorScheme),
+                      _buildKeyFilePicker(),
+                      if (_isCloud && _keyData != null)
+                        CheckboxListTile(
+                          value: _rememberKeyFile,
+                          onChanged: dbState.isLoading || _updatingKeyFile
+                              ? null
+                              : _changeRememberKeyFile,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(l10n.rememberCloudKeyFile),
+                          subtitle: Text(l10n.rememberCloudKeyFileDescription),
+                        ),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -308,7 +332,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                     ],
                                   ),
                                   child: FilledButton(
-                                    onPressed: _unlock,
+                                    onPressed: _updatingKeyFile
+                                        ? null
+                                        : _unlock,
                                     style: FilledButton.styleFrom(
                                       minimumSize: const Size.fromHeight(50),
                                       shape: RoundedRectangleBorder(
@@ -322,7 +348,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                     ref.watch(biometricEnabledProvider)) ...[
                                   const SizedBox(height: 12),
                                   OutlinedButton.icon(
-                                    onPressed: _biometricUnlock,
+                                    onPressed: _updatingKeyFile
+                                        ? null
+                                        : _biometricUnlock,
                                     icon: const Icon(
                                       Icons.fingerprint_rounded,
                                       size: 24,
@@ -352,7 +380,16 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   }
 
   void _unlock() {
+    if (_unlockBusy) return;
     if (!_formKey.currentState!.validate()) return;
+    final keyData = _keyData;
+    _keyFileToRemember =
+        _isCloud &&
+            _rememberKeyFile &&
+            !_hasRememberedKeyFile &&
+            keyData != null
+        ? (bytes: keyData, name: _keyFileName)
+        : null;
     _lastUnlockUsedBiometric = false;
     setState(() => _error = null);
     log.i('[KDBX] unlock method=manual cloud=$_isCloud');
@@ -366,18 +403,19 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
           isCloud: _isCloud,
           webDavProfileId: _webDavProfileId,
           syncedETag: _syncedETag,
-          keyData: _keyData,
+          keyData: keyData,
         );
   }
 
   Future<void> _biometricUnlock() async {
+    if (!mounted || _unlockBusy) return;
     final l10n = AppLocalizations.of(context)!;
     final biometricService = BiometricService();
 
     final authenticated = await biometricService.authenticate(
       l10n.authenticateToUnlock,
     );
-    if (!authenticated) return;
+    if (!authenticated || !mounted || _unlockBusy) return;
 
     final storedCredentials = await biometricService.getStoredCredentials(
       _filePath,
@@ -391,13 +429,15 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted || _unlockBusy) return;
     _lastUnlockUsedBiometric = true;
     log.i('[KDBX] unlock method=biometric cloud=$_isCloud');
     setState(() {
       _error = null;
-      _keyData = storedCredentials.keyData;
-      _keyFileName = storedCredentials.keyFileName;
+      if (!_isCloud) {
+        _keyData = storedCredentials.keyData;
+        _keyFileName = storedCredentials.keyFileName;
+      }
     });
     unawaited(
       ref
@@ -413,12 +453,92 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     );
   }
 
-  Widget _buildKeyFilePicker(AppLocalizations l10n, ColorScheme colorScheme) {
+  bool get _unlockBusy =>
+      !_deepLinkResolved ||
+      _updatingKeyFile ||
+      ref.read(databaseProvider).isLoading;
+
+  Future<void> _finishUnlock() async {
+    if (_updatingKeyFile) return;
+    final selected = _keyFileToRemember;
+    _keyFileToRemember = null;
+    if (selected != null) {
+      setState(() => _updatingKeyFile = true);
+      try {
+        await _cloudKeyFiles.save(
+          _filePath,
+          selected.bytes,
+          selected.name,
+          profileId:
+              _webDavProfileId ??
+              ref.read(databaseProvider.notifier).syncProfileId,
+        );
+      } catch (_) {
+        if (mounted) _showKeyFileSaveError();
+      }
+    }
+    if (mounted) context.go('/explorer');
+  }
+
+  void _changeRememberKeyFile(bool? remember) {
+    if (remember != true && _hasRememberedKeyFile) {
+      unawaited(_forgetKeyFile(clearSelection: false));
+    } else {
+      setState(() => _rememberKeyFile = remember == true);
+    }
+  }
+
+  Future<void> _forgetKeyFile({required bool clearSelection}) async {
+    setState(() => _updatingKeyFile = true);
+    var forgotten = false;
+    try {
+      await _cloudKeyFiles.forget(_filePath, profileId: _webDavProfileId);
+      forgotten = true;
+    } catch (_) {
+      if (mounted) _showKeyFileSaveError();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _updatingKeyFile = false;
+          if (forgotten || clearSelection) {
+            _hasRememberedKeyFile = false;
+            _rememberKeyFile = false;
+          }
+          if (clearSelection) {
+            _keyData = null;
+            _keyFileName = null;
+          }
+        });
+      }
+    }
+  }
+
+  void _showKeyFileSaveError() {
+    final l10n = AppLocalizations.of(context)!;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.rememberCloudKeyFileSaveFailed)),
+    );
+  }
+
+  Widget _buildKeyFilePicker() {
     return KeyFilePicker(
       keyData: _keyData,
       keyFileName: _keyFileName,
-      onKeyDataChanged: (data) => setState(() => _keyData = data),
-      onKeyNameChanged: (name) => setState(() => _keyFileName = name),
+      enabled: !_unlockBusy,
+      onKeyDataChanged: (data) {
+        if (_unlockBusy) return;
+        if (data == null && _hasRememberedKeyFile) {
+          unawaited(_forgetKeyFile(clearSelection: true));
+          return;
+        }
+        setState(() {
+          _keyData = data;
+          if (data == null) _rememberKeyFile = false;
+        });
+      },
+      onKeyNameChanged: (name) {
+        if (!_unlockBusy) setState(() => _keyFileName = name);
+      },
     );
   }
 
@@ -488,9 +608,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
           backupBytes,
           backup: () async {
             if (!await File(_filePath).exists()) return;
-            final currentBackup = await backupService.createBackup(
-              _filePath,
-            );
+            final currentBackup = await backupService.createBackup(_filePath);
             if (currentBackup == null) {
               throw const FileSystemException(
                 'Unable to back up current database',

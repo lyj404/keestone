@@ -1139,6 +1139,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get removeKeyFile => '移除密钥文件';
 
   @override
+  String get rememberCloudKeyFile => '在此设备记住密钥文件';
+
+  @override
+  String get rememberCloudKeyFileDescription => '成功解锁后在本机保存加密副本';
+
+  @override
+  String get rememberCloudKeyFileSaveFailed => '无法更新本机保存的密钥文件';
+
+  @override
   String get setupTotp => '设置 TOTP';
 
   @override

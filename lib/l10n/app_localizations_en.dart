@@ -1170,6 +1170,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get removeKeyFile => 'Remove Key File';
 
   @override
+  String get rememberCloudKeyFile => 'Remember the key file on this device';
+
+  @override
+  String get rememberCloudKeyFileDescription =>
+      'Keep an encrypted copy on this device after unlocking';
+
+  @override
+  String get rememberCloudKeyFileSaveFailed =>
+      'Couldn\'t update the key file saved on this device';
+
+  @override
   String get setupTotp => 'Setup TOTP';
 
   @override
