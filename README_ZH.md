@@ -112,7 +112,7 @@ KeeStone 浏览器扩展可将 Chrome 或 Chromium 连接到 Windows、Linux 或
 2. Windows 安装程序、macOS PKG、Linux DEB 和 AUR 包会注册宿主。ZIP 或 tar.gz 用户请按[原生宿主安装说明](native/keestone-browser-host/README.md)运行内附注册脚本。解锁密码库后，到 KeeStone 的「设置 → 通用」开启「浏览器集成」，在扩展弹窗中输入配对码。
 3. 在扩展弹窗开启「为已保存的网站自动填充」，一次性授予 HTTPS 网站访问权限。解锁密码库后，点击网页上的账号框或密码框，从下拉框选择已保存的账号，登录由你提交。
 
-开启「登录成功后询问是否保存」后，可在受支持的 HTTPS 网站上核对并保存账号。也可以先为当前网站生成密码，在完成登录或注册后保存新账号。桌面端未连接时，可通过兼容的原生宿主从弹窗「启动 KeeStone」，解锁密码库后刷新弹窗。更多操作见[浏览器扩展使用说明](https://github.com/lyj404/keestone-browser-extension/blob/main/README_ZH.md)。
+开启「登录成功后询问是否保存」并授予相应访问权限后，可在受支持的 HTTP 或 HTTPS 网站上核对并保存账号。也可以先为当前网站生成密码，在完成登录或注册后保存新账号。桌面端未连接时，可通过兼容的原生宿主从弹窗「启动 KeeStone」，解锁密码库后刷新弹窗。更多操作见[浏览器扩展使用说明](https://github.com/lyj404/keestone-browser-extension/blob/main/README_ZH.md)。
 
 ## 自动填充与 AutoType
 

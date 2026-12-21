@@ -208,6 +208,7 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
     if (method != 'listAccounts' &&
         method != 'getLogin' &&
         method != 'getTotp' &&
+        method != 'checkSavedLogin' &&
         method != 'listSaveGroups' &&
         method != 'saveLogin') {
       return _error('invalidRequest');
@@ -215,6 +216,10 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
     final rawOrigin = request['origin'];
     final origin = rawOrigin is String ? browserOrigin(rawOrigin) : null;
     if (origin == null || origin != rawOrigin) return _error('unsupportedSite');
+    final isHttp = origin.startsWith('http://');
+    if (isHttp && (method == 'getLogin' || method == 'getTotp')) {
+      return _error('unsupportedSite');
+    }
 
     final database = ref.read(databaseServiceProvider);
     final vaultId = _digest(
@@ -244,8 +249,30 @@ class BrowserIntegration extends Notifier<BrowserIntegrationState> {
           !database.isInRecycleBin(entry) &&
           matchesBrowserOrigin(_field(entry, 'URL'), origin),
     );
+    if (method == 'checkSavedLogin') {
+      if (request['vaultId'] != vaultId) return _error('draftVaultChanged');
+      final username = request['username'];
+      final password = request['password'];
+      if (username is! String ||
+          username.trim().isEmpty ||
+          username.length > 256 ||
+          password is! String ||
+          password.isEmpty ||
+          password.length > 1024) {
+        return _error('invalidRequest');
+      }
+      return {
+        'saved': matches.any(
+          (entry) =>
+              _field(entry, 'UserName') == username &&
+              _field(entry, 'Password') == password,
+        ),
+      };
+    }
     if (method == 'listAccounts') {
-      final accounts = matches.take(_maxCandidates + 1).toList();
+      final accounts = isHttp
+          ? <KdbxEntry>[]
+          : matches.take(_maxCandidates + 1).toList();
       return {
         'vaultId': vaultId,
         'session': session,

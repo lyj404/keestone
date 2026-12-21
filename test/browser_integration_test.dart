@@ -23,7 +23,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'normalizes only explicit HTTPS origins and matches every saved URL',
+    'normalizes explicit web origins and matches every saved URL',
     () {
       expect(
         browserOrigin('HTTPS://Example.com/login?a=1'),
@@ -34,10 +34,13 @@ void main() {
       expect(browserOrigin('https://example.com:999999'), isNull);
       expect(browserOrigin('https://example.com:-1'), isNull);
       expect(browserOrigin('https://example.com:abc'), isNull);
-      expect(browserOrigin('http://example.com'), isNull);
+      expect(browserOrigin('http://example.com'), 'http://example.com:80');
+      expect(browserOrigin('http://[::1]:8080/login'), 'http://[::1]:8080');
+      expect(browserOrigin('http://user@example.com'), isNull);
       expect(browserOrigin('example.com'), isNull);
       final urls = 'https://example.com;https://login.example.com:8443/login';
       expect(matchesBrowserOrigin(urls, 'https://example.com:443'), isTrue);
+      expect(matchesBrowserOrigin(urls, 'http://example.com:80'), isFalse);
       expect(
         matchesBrowserOrigin(urls, 'https://login.example.com:8443'),
         isTrue,
@@ -236,6 +239,32 @@ void main() {
         isA<ProtectedTextField>(),
       );
       expect(group.entries.single.fields['Password']?.text, save['password']);
+      final check = {
+        'origin': origin,
+        'vaultId': groups['vaultId'],
+        'username': save['username'],
+        'password': save['password'],
+      };
+      expect(await send('checkSavedLogin', check), {'saved': true});
+      expect(await send('checkSavedLogin', {...check, 'password': 'changed'}), {
+        'saved': false,
+      });
+      expect(await send('checkSavedLogin', {...check, 'username': 'other'}), {
+        'saved': false,
+      });
+      expect(
+        await send('checkSavedLogin', {
+          ...check,
+          'origin': 'https://other.example.com:443',
+        }),
+        {'saved': false},
+      );
+      expect(await send('checkSavedLogin', {...check, 'vaultId': 'other'}), {
+        'error': 'draftVaultChanged',
+      });
+      service.deleteItem(group.entries.single);
+      expect(await send('checkSavedLogin', check), {'saved': false});
+      expect(await send('saveLogin', save), {'ok': true});
       const alternateOrigin = 'https://example.com:8443';
       final legacySave = {
         ...save,
@@ -245,6 +274,28 @@ void main() {
       expect(await send('saveLogin', legacySave), {'ok': true});
       expect(parent.entries.single.fields['Title']?.text, 'example.com');
       expect(parent.entries.single.fields['URL']?.text, alternateOrigin);
+      const httpOrigin = 'http://example.com:8080';
+      final httpSave = {
+        ...save,
+        'origin': httpOrigin,
+        'groupId': parent.uuid.string,
+      };
+      final httpCheck = {...check, 'origin': httpOrigin};
+      expect(await send('checkSavedLogin', httpCheck), {'saved': false});
+      expect(await send('saveLogin', httpSave), {'ok': true});
+      final httpEntry = parent.entries.firstWhere(
+        (entry) => entry.fields['URL']?.text == httpOrigin,
+      );
+      expect(await send('checkSavedLogin', httpCheck), {'saved': true});
+      final httpList = await send('listAccounts', {'origin': httpOrigin});
+      expect(httpList['accounts'], isEmpty);
+      final httpSelection = {
+        ...selection,
+        'id': httpEntry.uuid.string,
+        'origin': httpOrigin,
+      };
+      expect(await send('getLogin', httpSelection), {'error': 'unsupportedSite'});
+      expect(await send('getTotp', httpSelection), {'error': 'unsupportedSite'});
       expect(service.isDirty, isFalse);
 
       vault.publish(null);

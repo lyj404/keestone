@@ -116,7 +116,7 @@ The KeeStone extension for Chrome and Chromium connects to KeeStone on Windows, 
 2. Windows Setup, macOS PKG, Linux DEB and AUR packages register the native host. For ZIP and tar.gz bundles, [run the included registration script](native/keestone-browser-host/README.md). Unlock the vault, enable **Browser integration** in KeeStone under **Settings → General**, and use the pairing code in the extension popup.
 3. In the extension popup, turn on **Autofill for saved sites** and grant HTTPS site access once. With the vault unlocked, click the username or password field and choose a saved account from the dropdown. You submit the form when ready.
 
-Enable **Ask to save after signing in** to review and save logins on supported HTTPS sites. You can also generate a password for the current site and save the new login after signing in or registering. If the desktop app is disconnected, **Start KeeStone** opens it through a compatible native host. Unlock your vault and refresh the popup to continue. See the [browser extension guide](https://github.com/lyj404/keestone-browser-extension) for details.
+Enable **Ask to save after signing in** and grant site access to review and save logins on supported HTTP or HTTPS sites. You can also generate a password for the current site and save the new login after signing in or registering. If the desktop app is disconnected, **Start KeeStone** opens it through a compatible native host. Unlock your vault and refresh the popup to continue. See the [browser extension guide](https://github.com/lyj404/keestone-browser-extension) for details.
 
 ## Autofill and AutoType
 

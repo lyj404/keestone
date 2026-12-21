@@ -1,8 +1,8 @@
-/// Exact HTTPS origins for browser credentials. Paths and fragments in saved
+/// Exact web origins for browser credentials. Paths and fragments in saved
 /// URLs do not form part of the origin. Bare domains require an explicit URL.
 String? browserOrigin(String raw) {
   final authority = RegExp(
-    r'^https://([^/?#]+)',
+    r'^https?://([^/?#]+)',
     caseSensitive: false,
   ).firstMatch(raw)?.group(1);
   if (authority == null ||
@@ -12,7 +12,7 @@ String? browserOrigin(String raw) {
   }
   final uri = Uri.tryParse(raw);
   if (uri == null ||
-      uri.scheme != 'https' ||
+      (uri.scheme != 'https' && uri.scheme != 'http') ||
       !uri.hasAuthority ||
       uri.host.isEmpty ||
       uri.port < 1 ||
@@ -21,7 +21,7 @@ String? browserOrigin(String raw) {
   }
   final host = uri.host.toLowerCase();
   if (!RegExp(r'^[a-z0-9.:-]+$').hasMatch(host)) return null;
-  return 'https://${host.contains(':') ? '[$host]' : host}:${uri.port}';
+  return '${uri.scheme}://${host.contains(':') ? '[$host]' : host}:${uri.port}';
 }
 
 bool matchesBrowserOrigin(String savedUrls, String origin) => savedUrls
