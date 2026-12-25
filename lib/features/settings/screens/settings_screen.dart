@@ -209,15 +209,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     final children = [
       _categoryCards(_generalCards),
-      const SizedBox(height: 16),
-      _categoryCards(_appearanceCards),
-      const SizedBox(height: 16),
+      _settingsHeading(l10n.settingsCategorySecurity),
       _categoryCards(_securityCards),
-      const SizedBox(height: 16),
+      _settingsHeading(l10n.settingsCategorySync),
       // _syncCards() already wraps its content in Form(_formKey).
       ..._withGaps(_syncCards()),
-      const SizedBox(height: 16),
+      _settingsHeading(l10n.settingsCategoryDatabase),
       ..._withGaps(_databaseCards()),
+      _settingsHeading(l10n.settingsCategoryAppearance),
+      _categoryCards(_appearanceCards),
       if (isDesktop) ...[
         const SizedBox(height: 16),
         SectionCard(
@@ -250,6 +250,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
   }
+
+  Widget _settingsHeading(String label) => Padding(
+    padding: const EdgeInsets.only(
+      top: ClayLayout.space16,
+      bottom: ClayLayout.space8,
+    ),
+    child: Text(label, style: Theme.of(context).textTheme.titleSmall),
+  );
 
   /// Detail pane for the desktop layout: independently scrollable, content
   /// centered at a readable measure.
@@ -302,7 +310,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _autotypeCard(brightness, l10n, ref),
       if (Platform.isWindows || Platform.isMacOS || Platform.isLinux)
         const BrowserIntegrationCard(),
-      if (!Platform.isIOS) _logExportCard(brightness, l10n),
+      if (!Platform.isIOS) _logExportCard(l10n),
       if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
         _closeBehaviorCard(brightness, l10n, ref),
     ];
@@ -376,18 +384,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Icon(Icons.save_outlined, size: 20, color: colorScheme.primary),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.autoSave,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text(
-                  l10n.autoSaveDescription,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
+            child: Text(
+              l10n.autoSave,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
           DropdownButton<int>(
@@ -790,43 +789,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _logExportCard(Brightness brightness, AppLocalizations l10n) {
-    return _SectionCard(
-      brightness: brightness,
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: ClayDecoration.iconContainer(brightness: brightness),
-            child: Icon(
-              Icons.ios_share_rounded,
-              size: 20,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.exportLogs,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text(
-                  l10n.exportLogsDescription,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: _exportLogs,
-            child: ButtonLabel(l10n.exportLogs),
-          ),
-        ],
-      ),
+  Widget _logExportCard(AppLocalizations l10n) {
+    return SectionCard(
+      padding: EdgeInsets.zero,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.file_download_outlined),
+          title: Text(l10n.exportLogs),
+          onTap: _exportLogs,
+        ),
+      ],
     );
   }
 

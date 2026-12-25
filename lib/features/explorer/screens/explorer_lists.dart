@@ -11,13 +11,9 @@ class _BreadcrumbBar extends ConsumerWidget {
     final service = ref.read(databaseServiceProvider);
     final recycleBinName = service.recycleBinName;
     final displayNames = [
-      for (final b in breadcrumbs)
-        if (b == 'Root')
-          l10n.rootDirectory
-        else if (recycleBinName != null && b == recycleBinName)
-          l10n.recycleBin
-        else
-          b,
+      l10n.rootDirectory,
+      for (final name in breadcrumbs.skip(1))
+        if (name == recycleBinName) l10n.recycleBin else name,
     ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -207,9 +203,14 @@ class _MobileEntryListBody extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                padding: const EdgeInsets.fromLTRB(
+                  ClayLayout.space16,
+                  12,
+                  ClayLayout.space16,
+                  8,
+                ),
                 child: Text(
-                  '${subGroups.length} ${l10n.groups}',
+                  l10n.groups,
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
@@ -242,9 +243,14 @@ class _MobileEntryListBody extends ConsumerWidget {
         final offset = subGroups.isNotEmpty ? 1 : 0;
         if (entries.isNotEmpty && index == offset) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+            padding: const EdgeInsets.fromLTRB(
+              ClayLayout.space16,
+              24,
+              ClayLayout.space16,
+              8,
+            ),
             child: Text(
-              '${entries.length} ${l10n.entries}',
+              l10n.entries,
               style: Theme.of(context).textTheme.titleSmall,
             ),
           );
@@ -314,10 +320,20 @@ class _MobileGroupTile extends StatelessWidget {
         onPermanentDeleteGroup != null;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ClayLayout.space16,
+        vertical: 4,
+      ),
       child: Material(
-        color: colorScheme.primaryContainer.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(16),
+        color: Theme.of(context).brightness == Brightness.dark
+            ? ClayColors.surfaceCardDark
+            : ClayColors.surfaceCardLight,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+        ),
         child: InkWell(
           onTap: onTap,
           onLongPress: hasMenu
@@ -331,19 +347,19 @@ class _MobileGroupTile extends StatelessWidget {
                   );
                 }
               : null,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: ClayLayout.listIconSize,
+                  height: ClayLayout.listIconSize,
                   decoration: BoxDecoration(
                     color: isRecycleBin
                         ? colorScheme.errorContainer
-                        : colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(9),
+                        : colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(ClayLayout.radiusMd),
                   ),
                   child: Icon(
                     isRecycleBin
@@ -352,7 +368,7 @@ class _MobileGroupTile extends StatelessWidget {
                     size: 18,
                     color: isRecycleBin
                         ? colorScheme.error
-                        : colorScheme.primary,
+                        : colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -527,184 +543,119 @@ class _MobileToolsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
-    final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (isOpenedFromCloud && isCloudOfflineMode) ...[
-            _ToolsSection(
-              brightness: brightness,
-              title: l10n.cloudDatabase,
-              children: [
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        ClayLayout.space16,
+        ClayLayout.space12,
+        ClayLayout.space16,
+        ClayLayout.space24,
+      ),
+      children: [
+        if (isOpenedFromCloud && isCloudOfflineMode)
+          _CloudOfflineBanner(reason: cloudOfflineReason),
+        if (canSyncToCloud || isOpenedFromCloud)
+          _ToolsSection(
+            title: canSyncToCloud && isOpenedFromCloud ? l10n.sync : null,
+            children: [
+              if (canSyncToCloud)
                 _ToolTile(
-                  icon: Icons.cloud_off_rounded,
-                  iconBg: colorScheme.tertiaryContainer,
-                  iconColor: colorScheme.tertiary,
-                  title: cloudOfflineReason ?? l10n.downloadingFromCloud,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-          if (canSyncToCloud) ...[
-            const SizedBox(height: 16),
-            _ToolsSection(
-              brightness: brightness,
-              title: l10n.sync,
-              children: [
-                _ToolTile(
-                  icon: Icons.cloud_upload_rounded,
-                  iconBg: colorScheme.surfaceContainerLow,
-                  iconColor: colorScheme.onSurfaceVariant,
+                  icon: Icons.cloud_upload_outlined,
                   title: l10n.syncToCloud,
                   onTap: () => _syncToCloud(context),
                 ),
-                if (isOpenedFromCloud)
-                  _ToolTile(
-                    icon: Icons.cloud_download_rounded,
-                    iconBg: colorScheme.surfaceContainerLow,
-                    iconColor: colorScheme.onSurfaceVariant,
-                    title: l10n.syncFromCloud,
-                    onTap: () => _syncFromCloud(context),
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 16),
+              if (isOpenedFromCloud)
+                _ToolTile(
+                  icon: Icons.cloud_download_outlined,
+                  title: l10n.syncFromCloud,
+                  onTap: () => _syncFromCloud(context),
+                ),
+            ],
+          ),
+        if (onImportCsv != null || onExportCsv != null || onExportKdbx != null)
           _ToolsSection(
-            brightness: brightness,
-            title: l10n.importCsv,
+            title: l10n.importExport,
             children: [
               if (onImportCsv != null)
                 _ToolTile(
-                  icon: Icons.file_upload_rounded,
-                  iconBg: colorScheme.surfaceContainerLow,
-                  iconColor: colorScheme.onSurfaceVariant,
+                  icon: Icons.file_upload_outlined,
                   title: l10n.importCsv,
                   onTap: onImportCsv!,
                 ),
               if (onExportCsv != null)
                 _ToolTile(
-                  icon: Icons.file_download_rounded,
-                  iconBg: colorScheme.surfaceContainerLow,
-                  iconColor: colorScheme.onSurfaceVariant,
+                  icon: Icons.file_download_outlined,
                   title: l10n.exportCsv,
                   onTap: onExportCsv!,
                 ),
               if (onExportKdbx != null)
                 _ToolTile(
-                  icon: Icons.save_as_rounded,
-                  iconBg: colorScheme.surfaceContainerLow,
-                  iconColor: colorScheme.onSurfaceVariant,
+                  icon: Icons.save_as_outlined,
                   title: l10n.exportKdbx,
                   onTap: onExportKdbx!,
                 ),
             ],
           ),
-          const SizedBox(height: 16),
-          _ToolsSection(
-            brightness: brightness,
-            title: l10n.passwordHealth,
-            children: [
+        _ToolsSection(
+          children: [
+            _ToolTile(
+              icon: Icons.health_and_safety_outlined,
+              title: l10n.passwordHealth,
+              navigates: true,
+              onTap: () => context.push('/audit'),
+            ),
+            _ToolTile(
+              icon: Icons.settings_outlined,
+              title: l10n.settings,
+              navigates: true,
+              onTap: () => context.push('/settings'),
+            ),
+            if (!ClayLayout.isDesktopPlatform(context))
               _ToolTile(
-                icon: Icons.health_and_safety_outlined,
-                iconBg: colorScheme.surfaceContainerLow,
-                iconColor: colorScheme.onSurfaceVariant,
-                title: l10n.passwordHealth,
-                onTap: () => context.push('/audit'),
+                icon: Icons.info_outline_rounded,
+                title: l10n.about,
+                navigates: true,
+                onTap: () => context.push('/about'),
               ),
-            ],
+          ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: onClose,
+            icon: const Icon(Icons.close_rounded),
+            label: ButtonLabel(l10n.closeDatabase),
           ),
-          const SizedBox(height: 16),
-          _ToolsSection(
-            brightness: brightness,
-            title: l10n.settings,
-            children: [
-              _ToolTile(
-                icon: Icons.settings_rounded,
-                iconBg: colorScheme.surfaceContainerLow,
-                iconColor: colorScheme.onSurfaceVariant,
-                title: l10n.settings,
-                onTap: () => context.push('/settings'),
-              ),
-              if (!ClayLayout.isDesktopPlatform(context))
-                _ToolTile(
-                  icon: Icons.info_outline_rounded,
-                  iconBg: colorScheme.surfaceContainerLow,
-                  iconColor: colorScheme.onSurfaceVariant,
-                  title: l10n.about,
-                  onTap: () => context.push('/about'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          _ToolsSection(
-            brightness: brightness,
-            title: l10n.closeDatabase,
-            children: [
-              _ToolTile(
-                icon: Icons.close_rounded,
-                iconBg: colorScheme.errorContainer,
-                iconColor: colorScheme.onErrorContainer,
-                title: l10n.closeDatabase,
-                onTap: onClose,
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
 class _ToolsSection extends StatelessWidget {
-  final Brightness brightness;
-  final String title;
+  final String? title;
   final List<Widget> children;
 
-  const _ToolsSection({
-    required this.brightness,
-    required this.title,
-    required this.children,
-  });
+  const _ToolsSection({this.title, required this.children});
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: ClayDecoration.card(brightness: brightness, radius: 18),
-          child: Column(
-            children: [
-              for (int i = 0; i < children.length; i++) ...[
-                if (i > 0)
-                  Divider(
-                    height: 1,
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.15),
-                  ),
-                children[i],
-              ],
+        if (title case final label?) ...[
+          Text(label, style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: ClayLayout.space8),
+        ],
+        SectionCard(
+          padding: EdgeInsets.zero,
+          margin: const EdgeInsets.only(bottom: ClayLayout.space16),
+          children: [
+            for (var index = 0; index < children.length; index++) ...[
+              if (index > 0) const Divider(height: 1),
+              children[index],
             ],
-          ),
+          ],
         ),
       ],
     );
@@ -713,66 +664,24 @@ class _ToolsSection extends StatelessWidget {
 
 class _ToolTile extends StatelessWidget {
   final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
   final String title;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
+  final bool navigates;
 
   const _ToolTile({
     required this.icon,
-    required this.iconBg,
-    required this.iconColor,
     required this.title,
-    this.onTap,
+    required this.onTap,
+    this.navigates = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 18, color: iconColor),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      trailing: navigates ? const Icon(Icons.chevron_right_rounded) : null,
+      onTap: onTap,
     );
   }
 }

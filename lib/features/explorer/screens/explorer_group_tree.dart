@@ -2,7 +2,6 @@ part of 'explorer_screen.dart';
 
 class _GroupTreeView extends ConsumerStatefulWidget {
   final KdbxGroup? currentGroup;
-  final bool isRecycleBin;
   final ValueChanged<KdbxGroup> onGroupTap;
   final ValueChanged<KdbxGroup> onDeleteGroup;
   final ValueChanged<KdbxGroup> onRenameGroup;
@@ -12,7 +11,6 @@ class _GroupTreeView extends ConsumerStatefulWidget {
 
   const _GroupTreeView({
     required this.currentGroup,
-    required this.isRecycleBin,
     required this.onGroupTap,
     required this.onDeleteGroup,
     required this.onRenameGroup,
@@ -135,168 +133,130 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
   Widget _buildGroupTile(BuildContext context, KdbxGroup group, int depth) {
     final isSelected = group == widget.currentGroup;
     final colorScheme = Theme.of(context).colorScheme;
-    final brightness = Theme.of(context).brightness;
     final l10n = AppLocalizations.of(context)!;
     final service = ref.read(databaseServiceProvider);
     final isTrashGroup = service.isRecycleBinGroup(group);
-    final canDelete = depth > 0 && !isTrashGroup;
     final hasChildren = group.groups.isNotEmpty;
     final isExpanded = _expanded.contains(group);
     final displayName = isTrashGroup ? l10n.recycleBin : group.name;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: colorScheme.primary.withValues(
-                      alpha: brightness == Brightness.dark ? 0.15 : 0.1,
-                    ),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
+          color: isSelected ? colorScheme.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(ClayLayout.radiusMd),
         ),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? colorScheme.primaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            child: InkWell(
-              onTap: () => widget.onGroupTap(group),
-              onSecondaryTapUp: canDelete || isTrashGroup
-                  ? (details) {
-                      if (group == widget.currentGroup) {
-                        _showContextMenu(
-                          context,
-                          details.globalPosition,
-                          group,
-                        );
-                      } else {
-                        widget.onGroupTap(group);
-                      }
-                    }
-                  : null,
-              onLongPress: canDelete
-                  ? () {
-                      if (group == widget.currentGroup) {
-                        final box = context.findRenderObject() as RenderBox?;
-                        final pos =
-                            box?.localToGlobal(Offset.zero) ?? Offset.zero;
-                        final size = box?.size ?? Size.zero;
-                        _showContextMenu(
-                          context,
-                          Offset(
-                            pos.dx + size.width / 2,
-                            pos.dy + size.height / 2,
-                          ),
-                          group,
-                        );
-                      } else {
-                        widget.onGroupTap(group);
-                      }
-                    }
-                  : null,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                height: 36,
-                padding: EdgeInsets.only(left: 12.0 + depth * 18, right: 12),
-                child: Row(
-                  children: [
-                    if (hasChildren)
-                      GestureDetector(
-                        onTap: () => setState(() {
-                          if (isExpanded) {
-                            _expanded.remove(group);
-                          } else {
-                            _expanded.add(group);
-                          }
-                          _visibleCache = null;
-                        }),
-                        child: Icon(
-                          isExpanded
-                              ? Icons.expand_more_rounded
-                              : Icons.chevron_right_rounded,
-                          size: 16,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    else
-                      const SizedBox(width: 16),
-                    const SizedBox(width: 4),
-                    Icon(
-                      group.icon == KdbxIcon.trashBin
-                          ? (isSelected
-                                ? Icons.delete_rounded
-                                : Icons.delete_outline_rounded)
-                          : depth == 0
-                          ? (isSelected
-                                ? Icons.folder_open_rounded
-                                : Icons.folder_open_outlined)
-                          : (isSelected
-                                ? Icons.folder_rounded
-                                : Icons.folder_outlined),
-                      size: 18,
-                      color: isTrashGroup
-                          ? colorScheme.error
-                          : isSelected
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(ClayLayout.radiusMd),
+          child: InkWell(
+            onTap: () => widget.onGroupTap(group),
+            onSecondaryTapUp: depth > 0
+                ? (details) =>
+                      _showContextMenu(context, details.globalPosition, group)
+                : null,
+            onLongPress: depth > 0
+                ? () {
+                    final box = context.findRenderObject() as RenderBox?;
+                    if (box == null) return;
+                    _showContextMenu(
+                      context,
+                      box.localToGlobal(box.size.center(Offset.zero)),
+                      group,
+                    );
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(ClayLayout.radiusMd),
+            child: Container(
+              height: 36,
+              padding: EdgeInsets.only(left: 12.0 + depth * 18, right: 12),
+              child: Row(
+                children: [
+                  if (hasChildren)
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        if (isExpanded) {
+                          _expanded.remove(group);
+                        } else {
+                          _expanded.add(group);
+                        }
+                        _visibleCache = null;
+                      }),
+                      child: Icon(
+                        isExpanded
+                            ? Icons.expand_more_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 16,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 16),
+                  const SizedBox(width: 4),
+                  Icon(
+                    group.icon == KdbxIcon.trashBin
+                        ? (isSelected
+                              ? Icons.delete_rounded
+                              : Icons.delete_outline_rounded)
+                        : depth == 0
+                        ? (isSelected
+                              ? Icons.folder_open_rounded
+                              : Icons.folder_open_outlined)
+                        : (isSelected
+                              ? Icons.folder_rounded
+                              : Icons.folder_outlined),
+                    size: 18,
+                    color: isTrashGroup
+                        ? colorScheme.error
+                        : isSelected
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: isTrashGroup
+                            ? colorScheme.error
+                            : isSelected
+                            ? colorScheme.onPrimaryContainer
+                            : colorScheme.onSurface,
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
+                  ),
+                  if (group.entries.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? colorScheme.primary.withValues(alpha: 0.15)
+                            : colorScheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                       child: Text(
-                        displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        '${group.entries.length}',
                         style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: isSelected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: isTrashGroup
-                              ? colorScheme.error
-                              : isSelected
-                              ? colorScheme.onPrimaryContainer
-                              : colorScheme.onSurface,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
-                    if (group.entries.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? colorScheme.primary.withValues(alpha: 0.15)
-                              : colorScheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '${group.entries.length}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: isSelected
-                                ? colorScheme.primary
-                                : colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
@@ -314,8 +274,9 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
     final service = ref.read(databaseServiceProvider);
     final isTrashGroup = service.isRecycleBinGroup(group);
     final parent = group.parent;
+    final isInRecycleBin = service.isInRecycleBin(group);
     final canReorder =
-        !widget.isRecycleBin &&
+        !isInRecycleBin &&
         !isTrashGroup &&
         parent != null &&
         parent.groups
@@ -357,7 +318,7 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
               contentPadding: EdgeInsets.zero,
             ),
           ),
-        if (!widget.isRecycleBin && !isTrashGroup) ...[
+        if (!isInRecycleBin && !isTrashGroup) ...[
           PopupMenuItem(
             value: 'rename',
             child: ListTile(
@@ -377,7 +338,7 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
             ),
           ),
         ],
-        if (widget.isRecycleBin && !isTrashGroup) ...[
+        if (isInRecycleBin && !isTrashGroup) ...[
           PopupMenuItem(
             value: 'restore',
             child: ListTile(

@@ -296,54 +296,30 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                     Text(l10n.appSubtitle, style: textTheme.bodySmall),
                     const SizedBox(height: 44),
 
-                    // Primary action – clay button
-                    Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colorScheme.primary.withValues(alpha: 0.3),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: FilledButton.icon(
-                        onPressed: () => _openFile(context),
-                        icon: const Icon(Icons.folder_open_rounded, size: 20),
-                        label: ButtonLabel(l10n.openLocalDatabase),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
+                    FilledButton.icon(
+                      onPressed: () => _openFile(context),
+                      icon: const Icon(Icons.folder_open_rounded, size: 20),
+                      label: ButtonLabel(l10n.openLocalDatabase),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    // Secondary action
+                    const SizedBox(height: ClayLayout.space12),
                     OutlinedButton.icon(
                       onPressed: () => context.push('/create'),
                       icon: const Icon(Icons.add_rounded, size: 20),
                       label: ButtonLabel(l10n.createNewDatabase),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    // Download from WebDAV
+                    const SizedBox(height: ClayLayout.space12),
                     OutlinedButton.icon(
                       onPressed: () => _downloadFromWebDav(context),
                       icon: const Icon(Icons.cloud_download_rounded, size: 20),
                       label: ButtonLabel(l10n.openCloudDatabase),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
                       ),
                     ),
 
@@ -356,33 +332,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    l10n.recentOpened,
-                                    style: textTheme.labelLarge?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '${files.length}',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: colorScheme.primary,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                l10n.recentOpened,
+                                style: textTheme.labelLarge?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
                               ),
                               const SizedBox(height: 10),
                               ...files.map(

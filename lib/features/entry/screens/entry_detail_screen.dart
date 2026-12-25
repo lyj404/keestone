@@ -18,6 +18,8 @@ import '../../favorite/data/favorite_service.dart';
 import '../../totp/widgets/totp_display_widget.dart';
 import '../data/entry_fields.dart';
 
+enum _EntryAction { history, favorite, pin, move, delete }
+
 class EntryDetailScreen extends ConsumerWidget {
   final String entryUuid;
   final String groupPath;
@@ -80,7 +82,6 @@ class EntryDetailScreen extends ConsumerWidget {
     final title = titleField is ProtectedTextField
         ? protectedFieldMask
         : titleField?.text ?? '';
-    final colorScheme = Theme.of(context).colorScheme;
     final group = matchedEntry.parent;
     // Check recycle bin using database metadata instead of icon comparison.
     final db = ref.read(databaseServiceProvider).db;
@@ -98,82 +99,80 @@ class EntryDetailScreen extends ConsumerWidget {
         ),
         actions: [
           if (isInRecycleBin)
-            IconButton(
-              icon: Icon(
-                Icons.restore_rounded,
-                size: 20,
-                color: colorScheme.primary,
-              ),
+            IconButton.filledTonal(
+              icon: const Icon(Icons.restore_rounded, size: 20),
               tooltip: l10n.restore,
               onPressed: () => _restoreEntry(context, ref, matchedEntry),
             )
-          else ...[
-            IconButton(
-              icon: Icon(
-                isPinnedEntry(matchedEntry)
-                    ? Icons.push_pin_rounded
-                    : Icons.push_pin_outlined,
-                size: 20,
-                color: isPinnedEntry(matchedEntry) ? colorScheme.primary : null,
-              ),
-              tooltip: isPinnedEntry(matchedEntry)
-                  ? l10n.unpinEntry
-                  : l10n.pinEntry,
-              onPressed: () {
-                togglePin(ref, matchedEntry);
-              },
-            ),
-            IconButton(
-              icon: Icon(
-                isFavoriteEntry(matchedEntry)
-                    ? Icons.star_rounded
-                    : Icons.star_outline_rounded,
-                size: 20,
-                color: isFavoriteEntry(matchedEntry)
-                    ? const Color(0xFFF59E0B)
-                    : null,
-              ),
-              tooltip: isFavoriteEntry(matchedEntry)
-                  ? l10n.removeFavorite
-                  : l10n.addFavorite,
-              onPressed: () {
-                toggleFavorite(ref, matchedEntry);
-              },
-            ),
-            IconButton(
-              icon: const Icon(Icons.history_rounded, size: 20),
-              tooltip: l10n.history,
-              onPressed: () => context.push(
-                '/entry/history?uuid=${Uri.encodeComponent(entryUuid)}&groupPath=${Uri.encodeComponent(groupPath)}',
-              ),
-            ),
-            IconButton(
+          else
+            IconButton.filledTonal(
               icon: const Icon(Icons.edit_rounded, size: 20),
               tooltip: l10n.edit,
               onPressed: () => context.push(
                 '/entry/edit?uuid=${Uri.encodeComponent(entryUuid)}&groupPath=${Uri.encodeComponent(groupPath)}',
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.drive_file_move_rounded, size: 20),
-              tooltip: l10n.move,
-              onPressed: group != null
-                  ? () => _moveEntry(context, ref, matchedEntry, group)
-                  : null,
-            ),
-          ],
-          IconButton(
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              size: 20,
-              color: colorScheme.error,
-            ),
-            tooltip: isInRecycleBin ? l10n.permanentDelete : l10n.delete,
-            onPressed: () => isInRecycleBin
-                ? _permanentDeleteEntry(context, ref, matchedEntry)
-                : group != null
-                ? _deleteEntry(context, ref, matchedEntry, group)
-                : null,
+          PopupMenuButton<_EntryAction>(
+            tooltip: l10n.entryActions,
+            onSelected: (action) {
+              switch (action) {
+                case _EntryAction.history:
+                  context.push(
+                    '/entry/history?uuid=${Uri.encodeComponent(entryUuid)}&groupPath=${Uri.encodeComponent(groupPath)}',
+                  );
+                case _EntryAction.favorite:
+                  toggleFavorite(ref, matchedEntry);
+                case _EntryAction.pin:
+                  togglePin(ref, matchedEntry);
+                case _EntryAction.move:
+                  if (group != null) {
+                    _moveEntry(context, ref, matchedEntry, group);
+                  }
+                case _EntryAction.delete:
+                  if (isInRecycleBin) {
+                    _permanentDeleteEntry(context, ref, matchedEntry);
+                  } else if (group != null) {
+                    _deleteEntry(context, ref, matchedEntry, group);
+                  }
+              }
+            },
+            itemBuilder: (_) => [
+              if (!isInRecycleBin) ...[
+                PopupMenuItem(
+                  value: _EntryAction.history,
+                  child: Text(l10n.history),
+                ),
+                PopupMenuItem(
+                  value: _EntryAction.favorite,
+                  child: Text(
+                    isFavoriteEntry(matchedEntry)
+                        ? l10n.removeFavorite
+                        : l10n.addFavorite,
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _EntryAction.pin,
+                  child: Text(
+                    isPinnedEntry(matchedEntry)
+                        ? l10n.unpinEntry
+                        : l10n.pinEntry,
+                  ),
+                ),
+                if (group != null)
+                  PopupMenuItem(
+                    value: _EntryAction.move,
+                    child: Text(l10n.move),
+                  ),
+                if (group != null) const PopupMenuDivider(),
+              ],
+              PopupMenuItem(
+                value: _EntryAction.delete,
+                enabled: isInRecycleBin || group != null,
+                child: Text(
+                  isInRecycleBin ? l10n.permanentDelete : l10n.delete,
+                ),
+              ),
+            ],
           ),
         ],
       ),

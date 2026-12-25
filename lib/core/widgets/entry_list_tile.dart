@@ -144,9 +144,7 @@ class _EntryListTileState extends State<EntryListTile> {
           value: 'toggle_pin',
           child: ListTile(
             leading: Icon(
-              isPinned
-                  ? Icons.push_pin_rounded
-                  : Icons.push_pin_outlined,
+              isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
               color: isPinned ? pinColor : null,
             ),
             title: Text(isPinned ? l10n.unpinEntry : l10n.pinEntry),
@@ -326,12 +324,14 @@ class _EntryListTileState extends State<EntryListTile> {
     final l10n = AppLocalizations.of(context)!;
     final displayTitle = _title.isEmpty ? l10n.untitled : _title;
     final dense = ClayLayout.isDesktopPlatform(context);
-    final radius = widget.mobileStyle ? 16.0 : ClayLayout.radiusLg;
+    const radius = ClayLayout.radiusLg;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     final tile = Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: dense ? ClayLayout.space12 : ClayLayout.space12,
+        horizontal: widget.mobileStyle
+            ? ClayLayout.space16
+            : ClayLayout.space12,
         vertical: dense ? 2 : 3,
       ),
       child: Container(
@@ -407,11 +407,15 @@ class _EntryListTileState extends State<EntryListTile> {
                         const SizedBox(width: ClayLayout.space8),
                       ],
                       Container(
-                        width: dense ? 36 : 40,
-                        height: dense ? 36 : 40,
+                        width: dense || widget.mobileStyle
+                            ? ClayLayout.listIconSize
+                            : 40,
+                        height: dense || widget.mobileStyle
+                            ? ClayLayout.listIconSize
+                            : 40,
                         decoration: ClayDecoration.iconContainer(
                           brightness: brightness,
-                          radius: 12,
+                          radius: ClayLayout.radiusMd,
                         ),
                         child: Icon(
                           _getIcon(widget.entry.icon),

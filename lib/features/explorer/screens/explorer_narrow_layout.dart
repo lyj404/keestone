@@ -104,7 +104,6 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
   late final DatabaseService _databaseService;
   Timer? _searchDebounce;
   String _searchQuery = '';
-  bool _fabExpanded = false;
 
   @override
   void initState() {
@@ -132,14 +131,6 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
     widget.onEntryOpen(entry);
   }
 
-  void _toggleFab() {
-    setState(() => _fabExpanded = !_fabExpanded);
-  }
-
-  void _closeFab() {
-    if (_fabExpanded) setState(() => _fabExpanded = false);
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -157,11 +148,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
       resizeToAvoidBottomInset:
           searchHasFocus && (ModalRoute.isCurrentOf(context) ?? true),
       appBar: _buildAppBar(context, l10n, colorScheme, tabIndex),
-      body: GestureDetector(
-        onTap: _closeFab,
-        behavior: HitTestBehavior.translucent,
-        child: _buildBody(l10n, colorScheme, tabIndex),
-      ),
+      body: _buildBody(l10n, colorScheme, tabIndex),
       bottomNavigationBar: NavigationBar(
         backgroundColor: colorScheme.surface,
         indicatorColor: colorScheme.primaryContainer,
@@ -172,7 +159,6 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
             _clearSearch();
           }
           ref.read(mobileTabIndexProvider.notifier).state = i;
-          _closeFab();
         },
         height: 68,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -215,7 +201,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           ),
         ],
       ),
-      floatingActionButton: _buildFab(context, l10n, colorScheme, tabIndex),
+      floatingActionButton: _buildFab(l10n, tabIndex),
     );
   }
 
@@ -257,7 +243,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
       case 2:
         return AppBar(title: Text(l10n.favorites));
       case 3:
-        return AppBar(title: Text(l10n.settings));
+        return AppBar(title: Text(l10n.more));
       default:
         return AppBar(title: Text(l10n.entriesTab));
     }
@@ -311,7 +297,6 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
         ],
       );
     }
-    final compactActions = MediaQuery.sizeOf(context).width < 400;
     return AppBar(
       leading: widget.onPop != null
           ? IconButton(
@@ -319,14 +304,13 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
               onPressed: widget.onPop,
             )
           : null,
-      title: Text(widget.breadcrumbs.last, overflow: TextOverflow.ellipsis),
+      title: Text(
+        widget.breadcrumbs.length == 1
+            ? l10n.rootDirectory
+            : widget.breadcrumbs.last,
+        overflow: TextOverflow.ellipsis,
+      ),
       actions: [
-        if (!compactActions && widget.isOpenedFromCloud)
-          IconButton(
-            icon: const Icon(Icons.sync_rounded, size: 20),
-            tooltip: l10n.syncFromCloud,
-            onPressed: () => _syncFromCloud(context),
-          ),
         if (_searchQuery.isEmpty) ...[
           _SortButton(
             sortOption: widget.sortOption,
@@ -355,35 +339,24 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           onPressed: widget.isSaving ? null : widget.onSave,
         ),
         PopupMenuButton<String>(
-          tooltip: l10n.more,
+          tooltip: l10n.groupActions,
           onSelected: (v) {
             switch (v) {
-              case 'sync_up':
-                _syncToCloud(context);
-              case 'sync_down':
-                _syncFromCloud(context);
+              case 'add_group':
+                _entrySearchFocus.unfocus();
+                widget.onAddGroup?.call();
               case 'batch_select':
                 _clearSearch();
                 widget.onToggleMultiSelect();
             }
           },
           itemBuilder: (_) => [
-            if (widget.canSyncToCloud)
+            if (widget.currentGroup != null && widget.onAddGroup != null)
               PopupMenuItem(
-                value: 'sync_up',
+                value: 'add_group',
                 child: ListTile(
-                  leading: const Icon(Icons.cloud_upload_rounded),
-                  title: Text(l10n.syncToCloud),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            if (widget.isOpenedFromCloud)
-              PopupMenuItem(
-                value: 'sync_down',
-                child: ListTile(
-                  leading: const Icon(Icons.cloud_download_rounded),
-                  title: Text(l10n.syncFromCloud),
+                  leading: const Icon(Icons.create_new_folder_outlined),
+                  title: Text(l10n.addGroup),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
@@ -405,7 +378,10 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
 
   Widget _buildSearchField(AppLocalizations l10n, ColorScheme colorScheme) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ClayLayout.space16,
+        vertical: ClayLayout.space8,
+      ),
       child: TextField(
         controller: _searchController,
         focusNode: _entrySearchFocus,
@@ -438,11 +414,11 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
             alpha: 0.55,
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
             borderSide: BorderSide.none,
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
             borderSide: BorderSide(color: colorScheme.primary),
           ),
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
@@ -457,7 +433,6 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
   }
 
   void _onSearchChanged(String value) {
-    _closeFab();
     _searchDebounce?.cancel();
     if (value.trim().isEmpty) {
       _applySearch('');
@@ -566,136 +541,22 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
     );
   }
 
-  Widget? _buildFab(
-    BuildContext context,
-    AppLocalizations l10n,
-    ColorScheme colorScheme,
-    int tabIndex,
-  ) {
-    if (tabIndex != 0 || _searchQuery.isNotEmpty) return null;
-    if (widget.currentGroup == null) return null;
-    if (widget.onAddEntry == null && widget.onAddGroup == null) return null;
-
-    final brightness = Theme.of(context).brightness;
-    final isDark = brightness == Brightness.dark;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        if (_fabExpanded) ...[
-          _FabOption(
-            icon: Icons.create_new_folder_rounded,
-            label: l10n.addGroup,
-            colorScheme: colorScheme,
-            isDark: isDark,
-            onTap: () {
-              _closeFab();
-              widget.onAddGroup?.call();
-            },
-          ),
-          const SizedBox(height: 10),
-          _FabOption(
-            icon: Icons.add_rounded,
-            label: l10n.addEntry,
-            colorScheme: colorScheme,
-            isDark: isDark,
-            onTap: () {
-              _closeFab();
-              widget.onAddEntry?.call();
-            },
-          ),
-          const SizedBox(height: 14),
-        ],
-        FloatingActionButton(
-          onPressed: widget.onAddEntry != null && widget.onAddGroup != null
-              ? _toggleFab
-              : (widget.onAddEntry ?? _toggleFab),
-          tooltip: l10n.addEntry,
-          backgroundColor: isDark ? colorScheme.primaryContainer : null,
-          foregroundColor: isDark ? colorScheme.onPrimaryContainer : null,
-          elevation: isDark ? 4 : null,
-          child: AnimatedRotation(
-            turns: _fabExpanded ? 0.125 : 0,
-            duration: const Duration(milliseconds: 200),
-            child: const Icon(Icons.add_rounded),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FabOption extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final ColorScheme colorScheme;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _FabOption({
-    required this.icon,
-    required this.label,
-    required this.colorScheme,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: isDark
-                ? ClayColors.surfaceContainerDark
-                : ClayColors.surfaceContainerLight,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: colorScheme.primary.withValues(alpha: isDark ? 0.4 : 0.25),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: colorScheme.primary.withValues(
-                  alpha: isDark ? 0.12 : 0.08,
-                ),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 16, color: colorScheme.primary),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? ClayColors.onSurfaceDark
-                      : ClayColors.onSurfaceLight,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+  Widget? _buildFab(AppLocalizations l10n, int tabIndex) {
+    final addEntry = widget.onAddEntry;
+    if (tabIndex != 0 ||
+        widget.isMultiSelect ||
+        _searchQuery.isNotEmpty ||
+        widget.currentGroup == null ||
+        addEntry == null) {
+      return null;
+    }
+    return FloatingActionButton(
+      onPressed: () {
+        _entrySearchFocus.unfocus();
+        addEntry();
+      },
+      tooltip: l10n.addEntry,
+      child: const Icon(Icons.add_rounded),
     );
   }
 }

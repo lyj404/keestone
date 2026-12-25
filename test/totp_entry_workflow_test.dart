@@ -107,7 +107,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(NavigationDestination, 'TOTP'));
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Codes'));
     await tester.pumpAndSettle();
     expect(find.text('Seed account'), findsOneWidget);
     expect(find.text('Standard account'), findsOneWidget);

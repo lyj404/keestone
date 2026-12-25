@@ -188,7 +188,6 @@ class _WideLayout extends ConsumerWidget {
                 Expanded(
                   child: _GroupTreeView(
                     currentGroup: currentGroup,
-                    isRecycleBin: isRecycleBin,
                     onGroupTap: onGroupTap,
                     onDeleteGroup: onDeleteGroup ?? (_) {},
                     onRenameGroup: onRenameGroup ?? (_) {},
@@ -231,10 +230,7 @@ class _WideLayout extends ConsumerWidget {
                           ),
                         ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: _BreadcrumbBar(breadcrumbs: breadcrumbs),
-                      ),
-                      const Spacer(),
+                      Expanded(child: _BreadcrumbBar(breadcrumbs: breadcrumbs)),
                       _ToolbarButton(
                         icon: Icons.save_outlined,
                         tooltip: l10n.save,
@@ -248,26 +244,6 @@ class _WideLayout extends ConsumerWidget {
                           tooltip: l10n.syncToCloud,
                           onPressed: () => _syncToCloud(context),
                         ),
-                      _ToolbarButton(
-                        icon: Icons.file_upload_outlined,
-                        tooltip: l10n.importCsv,
-                        onPressed: onImportCsv,
-                      ),
-                      _ToolbarButton(
-                        icon: Icons.file_download_outlined,
-                        tooltip: l10n.exportCsv,
-                        onPressed: onExportCsv,
-                      ),
-                      _ToolbarButton(
-                        icon: Icons.save_as_outlined,
-                        tooltip: l10n.exportKdbx,
-                        onPressed: onExportKdbx,
-                      ),
-                      _ToolbarButton(
-                        icon: Icons.health_and_safety_outlined,
-                        tooltip: l10n.passwordHealth,
-                        onPressed: () => context.push('/audit'),
-                      ),
                       PopupMenuButton<String>(
                         tooltip: l10n.more,
                         icon: Icon(
@@ -279,6 +255,14 @@ class _WideLayout extends ConsumerWidget {
                           switch (v) {
                             case 'sync_down':
                               _syncFromCloud(context);
+                            case 'import_csv':
+                              onImportCsv?.call();
+                            case 'export_csv':
+                              onExportCsv?.call();
+                            case 'export_kdbx':
+                              onExportKdbx?.call();
+                            case 'audit':
+                              context.push('/audit');
                             case 'settings':
                               context.push('/settings');
                             case 'about':
@@ -300,6 +284,50 @@ class _WideLayout extends ConsumerWidget {
                                 contentPadding: EdgeInsets.zero,
                               ),
                             ),
+                          if (isOpenedFromCloud) const PopupMenuDivider(),
+                          if (onImportCsv != null)
+                            PopupMenuItem(
+                              value: 'import_csv',
+                              child: ListTile(
+                                leading: const Icon(Icons.file_upload_outlined),
+                                title: Text(l10n.importCsv),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          if (onExportCsv != null)
+                            PopupMenuItem(
+                              value: 'export_csv',
+                              child: ListTile(
+                                leading: const Icon(
+                                  Icons.file_download_outlined,
+                                ),
+                                title: Text(l10n.exportCsv),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          if (onExportKdbx != null)
+                            PopupMenuItem(
+                              value: 'export_kdbx',
+                              child: ListTile(
+                                leading: const Icon(Icons.save_as_outlined),
+                                title: Text(l10n.exportKdbx),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          PopupMenuItem(
+                            value: 'audit',
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.health_and_safety_outlined,
+                              ),
+                              title: Text(l10n.passwordHealth),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
                           const PopupMenuDivider(),
                           PopupMenuItem(
                             value: 'settings',
@@ -345,11 +373,28 @@ class _WideLayout extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: isMultiSelect
-                            ? Text(l10n.selectedCount(selectedEntries.length))
-                            : _BreadcrumbBar(breadcrumbs: breadcrumbs),
-                      ),
+                      if (isMultiSelect)
+                        Expanded(
+                          child: Text(
+                            l10n.selectedCount(selectedEntries.length),
+                          ),
+                        )
+                      else ...[
+                        if (onAddEntry != null)
+                          _ToolbarButton(
+                            icon: Icons.add_rounded,
+                            tooltip: l10n.addEntry,
+                            primary: true,
+                            onPressed: currentGroup != null ? onAddEntry : null,
+                          ),
+                        if (onAddGroup != null)
+                          _ToolbarButton(
+                            icon: Icons.create_new_folder_outlined,
+                            tooltip: l10n.addGroup,
+                            onPressed: currentGroup != null ? onAddGroup : null,
+                          ),
+                        const Spacer(),
+                      ],
                       if (isMultiSelect) ...[
                         _ToolbarButton(
                           icon: allEntriesSelected
@@ -388,18 +433,6 @@ class _WideLayout extends ConsumerWidget {
                         ),
                         if (!ref.watch(favoritesViewProvider))
                           const _TagFilterButton(),
-                        if (onAddEntry != null)
-                          _ToolbarButton(
-                            icon: Icons.add_rounded,
-                            tooltip: l10n.addEntry,
-                            onPressed: currentGroup != null ? onAddEntry : null,
-                          ),
-                        if (onAddGroup != null)
-                          _ToolbarButton(
-                            icon: Icons.create_new_folder_rounded,
-                            tooltip: l10n.addGroup,
-                            onPressed: currentGroup != null ? onAddGroup : null,
-                          ),
                       ],
                       _ToolbarButton(
                         icon: isMultiSelect
@@ -421,23 +454,24 @@ class _WideLayout extends ConsumerWidget {
                           onEntrySelect: onEntrySelect,
                           onEntryOpen: onEntryOpen,
                           onDeleteEntry: onDeleteEntry,
-                          onToggleFavoriteEntry: onToggleFavoriteEntry ?? (_) {},
+                          onToggleFavoriteEntry:
+                              onToggleFavoriteEntry ?? (_) {},
                         )
                       : _EntryListBody(
-                    entries: entries,
-                    selectedEntry: selectedEntry,
-                    onEntrySelect: onEntrySelect,
-                    onEntryOpen: onEntryOpen,
-                    onDeleteEntry: onDeleteEntry,
-                    onRestoreEntry: onRestoreEntry,
-                    onMoveEntry: onMoveEntry,
-                    onToggleFavoriteEntry: onToggleFavoriteEntry,
-                    onTogglePinEntry: onTogglePinEntry,
-                    isMultiSelect: isMultiSelect,
-                    selectedEntries: selectedEntries,
-                    onToggleEntrySelection: onToggleEntrySelection,
-                    isDraggable: !isRecycleBin,
-                  ),
+                          entries: entries,
+                          selectedEntry: selectedEntry,
+                          onEntrySelect: onEntrySelect,
+                          onEntryOpen: onEntryOpen,
+                          onDeleteEntry: onDeleteEntry,
+                          onRestoreEntry: onRestoreEntry,
+                          onMoveEntry: onMoveEntry,
+                          onToggleFavoriteEntry: onToggleFavoriteEntry,
+                          onTogglePinEntry: onTogglePinEntry,
+                          isMultiSelect: isMultiSelect,
+                          selectedEntries: selectedEntries,
+                          onToggleEntrySelection: onToggleEntrySelection,
+                          isDraggable: !isRecycleBin,
+                        ),
                 ),
                 if (selectedEntry != null)
                   _ShortcutHintBar(entry: selectedEntry!),
@@ -510,6 +544,7 @@ class _ToolbarButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool showDot;
   final bool isLoading;
+  final bool primary;
 
   const _ToolbarButton({
     required this.icon,
@@ -517,6 +552,7 @@ class _ToolbarButton extends StatelessWidget {
     this.onPressed,
     this.showDot = false,
     this.isLoading = false,
+    this.primary = false,
   });
 
   @override
@@ -527,8 +563,8 @@ class _ToolbarButton extends StatelessWidget {
       height: 34,
       margin: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
+        color: primary ? colorScheme.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(ClayLayout.radiusMd),
       ),
       child: IconButton(
         icon: isLoading
@@ -550,7 +586,13 @@ class _ToolbarButton extends StatelessWidget {
                   color: colorScheme.onSurfaceVariant,
                 ),
               )
-            : Icon(icon, size: 20, color: colorScheme.onSurfaceVariant),
+            : Icon(
+                icon,
+                size: 20,
+                color: primary
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
+              ),
         tooltip: tooltip,
         onPressed: isLoading ? null : onPressed,
         style: IconButton.styleFrom(

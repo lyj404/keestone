@@ -18,6 +18,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/clipboard_utils.dart';
 import '../../../core/widgets/confirm_dialogs.dart';
 import '../../../core/widgets/button_label.dart';
+import '../../../core/widgets/section_card.dart';
 import '../../../core/widgets/password_generator_dialog.dart';
 import '../../../core/widgets/entry_list_tile.dart';
 import '../../../core/widgets/empty_state.dart';
@@ -289,18 +290,11 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
               ? null
               : () => ref.read(favoritesViewProvider.notifier).state = !ref
                     .read(favoritesViewProvider),
-          onDeleteGroup: isRecycleBin
-              ? null
-              : (group) => _deleteGroup(context, ref, group),
-          onRenameGroup: isRecycleBin
-              ? null
-              : (group) => _renameGroup(context, ref, group),
-          onRestoreGroup: isRecycleBin
-              ? (group) => _restoreGroup(context, ref, group)
-              : null,
-          onPermanentDeleteGroup: isRecycleBin
-              ? (group) => _permanentDeleteGroup(context, ref, group)
-              : null,
+          onDeleteGroup: (group) => _deleteGroup(context, ref, group),
+          onRenameGroup: (group) => _renameGroup(context, ref, group),
+          onRestoreGroup: (group) => _restoreGroup(context, ref, group),
+          onPermanentDeleteGroup: (group) =>
+              _permanentDeleteGroup(context, ref, group),
           onAddEntry: isRecycleBin
               ? null
               : () => _showAddEntrySheet(context, ref, currentGroup!),

@@ -134,7 +134,12 @@ class _MobileTotpTabState extends ConsumerState<_MobileTotpTab> {
       children: [
         if (_searching)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            padding: const EdgeInsets.fromLTRB(
+              ClayLayout.space16,
+              ClayLayout.space8,
+              ClayLayout.space16,
+              0,
+            ),
             child: TextField(
               controller: _searchController,
               focusNode: widget.searchFocus,
@@ -165,7 +170,7 @@ class _MobileTotpTabState extends ConsumerState<_MobileTotpTab> {
                   vertical: 10,
                 ),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
                 ),
               ),
             ),
@@ -308,27 +313,35 @@ class _TotpListTileState extends State<_TotpListTile> {
     final codeDisplay = formatTotpCode(_code);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ClayLayout.space16,
+        vertical: 4,
+      ),
       child: Material(
         color: isDark
             ? ClayColors.surfaceCardDark
             : ClayColors.surfaceCardLight,
-        borderRadius: BorderRadius.circular(18),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(ClayLayout.radiusLg),
           onTap: widget.onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            padding: const EdgeInsets.all(ClayLayout.space12),
             child: Column(
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 36,
-                      height: 36,
+                      width: ClayLayout.listIconSize,
+                      height: ClayLayout.listIconSize,
                       decoration: ClayDecoration.iconContainer(
                         brightness: brightness,
-                        radius: 11,
+                        radius: ClayLayout.radiusMd,
                       ),
                       child: Icon(
                         Icons.timer_rounded,
@@ -349,14 +362,15 @@ class _TotpListTileState extends State<_TotpListTile> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        color: colorScheme.error,
-                        size: 20,
-                      ),
-                      tooltip: l10n.deleteEntry,
-                      onPressed: widget.onDelete,
+                    PopupMenuButton<bool>(
+                      tooltip: l10n.entryActions,
+                      onSelected: (_) => widget.onDelete(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: true,
+                          child: Text(l10n.deleteEntry),
+                        ),
+                      ],
                     ),
                   ],
                 ),

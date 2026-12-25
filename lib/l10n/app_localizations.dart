@@ -665,6 +665,18 @@ abstract class AppLocalizations {
   /// **'根目录'**
   String get rootDirectory;
 
+  /// No description provided for @groupActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'分组操作'**
+  String get groupActions;
+
+  /// No description provided for @entryActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'条目操作'**
+  String get entryActions;
+
   /// No description provided for @thisGroupIsEmpty.
   ///
   /// In zh, this message translates to:
@@ -1021,43 +1033,43 @@ abstract class AppLocalizations {
   /// No description provided for @webdavProfiles.
   ///
   /// In zh, this message translates to:
-  /// **'WebDAV 配置档案'**
+  /// **'WebDAV 配置'**
   String get webdavProfiles;
 
   /// No description provided for @webdavProfile.
   ///
   /// In zh, this message translates to:
-  /// **'WebDAV 档案'**
+  /// **'WebDAV 配置'**
   String get webdavProfile;
 
   /// No description provided for @profileName.
   ///
   /// In zh, this message translates to:
-  /// **'档案名称'**
+  /// **'配置名称'**
   String get profileName;
 
   /// No description provided for @newProfile.
   ///
   /// In zh, this message translates to:
-  /// **'新建档案'**
+  /// **'新建配置'**
   String get newProfile;
 
   /// No description provided for @selectWebDavProfile.
   ///
   /// In zh, this message translates to:
-  /// **'选择 WebDAV 档案'**
+  /// **'选择 WebDAV 配置'**
   String get selectWebDavProfile;
 
   /// No description provided for @deleteProfileConfirm.
   ///
   /// In zh, this message translates to:
-  /// **'确定删除档案「{name}」？'**
+  /// **'删除配置「{name}」？'**
   String deleteProfileConfirm(Object name);
 
   /// No description provided for @cannotDeleteLastProfile.
   ///
   /// In zh, this message translates to:
-  /// **'至少保留一个 WebDAV 档案'**
+  /// **'至少保留一个 WebDAV 配置'**
   String get cannotDeleteLastProfile;
 
   /// No description provided for @autoSyncOnSave.
@@ -1507,13 +1519,13 @@ abstract class AppLocalizations {
   /// No description provided for @groups.
   ///
   /// In zh, this message translates to:
-  /// **'个分组'**
+  /// **'分组'**
   String get groups;
 
   /// No description provided for @entries.
   ///
   /// In zh, this message translates to:
-  /// **'个条目'**
+  /// **'条目'**
   String get entries;
 
   /// No description provided for @closeBehavior.
@@ -1573,26 +1585,14 @@ abstract class AppLocalizations {
   /// No description provided for @autoLock.
   ///
   /// In zh, this message translates to:
-  /// **'自动锁定'**
+  /// **'闲置时锁定'**
   String get autoLock;
-
-  /// No description provided for @autoLockDescription.
-  ///
-  /// In zh, this message translates to:
-  /// **'无操作后自动锁定数据库'**
-  String get autoLockDescription;
 
   /// No description provided for @autoSave.
   ///
   /// In zh, this message translates to:
-  /// **'自动保存'**
+  /// **'闲置时保存'**
   String get autoSave;
-
-  /// No description provided for @autoSaveDescription.
-  ///
-  /// In zh, this message translates to:
-  /// **'无操作后自动保存数据库'**
-  String get autoSaveDescription;
 
   /// No description provided for @seconds.
   ///
@@ -1759,14 +1759,8 @@ abstract class AppLocalizations {
   /// No description provided for @reportIssue.
   ///
   /// In zh, this message translates to:
-  /// **'报告问题'**
+  /// **'问题与建议'**
   String get reportIssue;
-
-  /// No description provided for @reportIssueDescription.
-  ///
-  /// In zh, this message translates to:
-  /// **'反馈 Bug 或建议'**
-  String get reportIssueDescription;
 
   /// No description provided for @linkCopied.
   ///
@@ -2104,6 +2098,12 @@ abstract class AppLocalizations {
   /// **'导入 CSV'**
   String get importCsv;
 
+  /// No description provided for @importExport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入与导出'**
+  String get importExport;
+
   /// No description provided for @exportCsv.
   ///
   /// In zh, this message translates to:
@@ -2151,12 +2151,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'导出日志'**
   String get exportLogs;
-
-  /// No description provided for @exportLogsDescription.
-  ///
-  /// In zh, this message translates to:
-  /// **'将应用日志文件保存到指定位置'**
-  String get exportLogsDescription;
 
   /// No description provided for @noLogsToExport.
   ///
@@ -2737,7 +2731,7 @@ abstract class AppLocalizations {
   /// No description provided for @totpTab.
   ///
   /// In zh, this message translates to:
-  /// **'TOTP'**
+  /// **'验证码'**
   String get totpTab;
 
   /// No description provided for @searchTab.
@@ -3655,7 +3649,7 @@ abstract class AppLocalizations {
   /// No description provided for @nextTotpCode.
   ///
   /// In zh, this message translates to:
-  /// **'下一个验证码'**
+  /// **'下一个'**
   String get nextTotpCode;
 
   /// No description provided for @copyNextTotp.

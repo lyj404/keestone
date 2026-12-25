@@ -434,10 +434,6 @@ void main() {
 
       await tester.tap(find.byTooltip('Add Entry'));
       await tester.pumpAndSettle();
-      if (layout == 'narrow') {
-        await tester.tap(find.text('Add Entry'));
-        await tester.pumpAndSettle();
-      }
 
       final sheet = find.byType(DraggableScrollableSheet);
       final formScroll = find

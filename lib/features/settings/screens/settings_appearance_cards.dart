@@ -165,18 +165,9 @@ extension _SettingsAppearanceCards on _SettingsScreenState {
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.autoLock,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text(
-                  l10n.autoLockDescription,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
+            child: Text(
+              l10n.autoLock,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
           DropdownButton<int>(

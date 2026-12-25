@@ -313,6 +313,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rootDirectory => 'Root';
 
   @override
+  String get groupActions => 'Group actions';
+
+  @override
+  String get entryActions => 'Entry actions';
+
+  @override
   String get thisGroupIsEmpty => 'This group is empty';
 
   @override
@@ -776,10 +782,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get english => 'English';
 
   @override
-  String get groups => 'groups';
+  String get groups => 'Groups';
 
   @override
-  String get entries => 'entries';
+  String get entries => 'Entries';
 
   @override
   String get closeBehavior => 'On Window Close';
@@ -809,16 +815,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exit => 'Exit';
 
   @override
-  String get autoLock => 'Auto Lock';
+  String get autoLock => 'Lock when idle';
 
   @override
-  String get autoLockDescription => 'Lock database after inactivity';
-
-  @override
-  String get autoSave => 'Auto Save';
-
-  @override
-  String get autoSaveDescription => 'Save database after inactivity';
+  String get autoSave => 'Save when idle';
 
   @override
   String get seconds => 'sec';
@@ -909,10 +909,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sourceCode => 'Source Code';
 
   @override
-  String get reportIssue => 'Report Issue';
-
-  @override
-  String get reportIssueDescription => 'Report bugs or suggestions';
+  String get reportIssue => 'Feedback';
 
   @override
   String get linkCopied => 'Link copied';
@@ -1100,6 +1097,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importCsv => 'Import CSV';
 
   @override
+  String get importExport => 'Import and export';
+
+  @override
   String get exportCsv => 'Export CSV';
 
   @override
@@ -1126,10 +1126,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportLogs => 'Export Logs';
-
-  @override
-  String get exportLogsDescription =>
-      'Save the app log file to a chosen location';
 
   @override
   String get noLogsToExport => 'No log files found';
@@ -1442,7 +1438,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get entriesTab => 'Entries';
 
   @override
-  String get totpTab => 'TOTP';
+  String get totpTab => 'Codes';
 
   @override
   String get searchTab => 'Search';

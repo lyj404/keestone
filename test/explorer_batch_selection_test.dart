@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -255,7 +257,7 @@ void main() {
     addTearDown(tester.view.resetViewInsets);
     final home = find.widgetWithText(NavigationDestination, 'Home');
     final more = find.widgetWithText(NavigationDestination, 'More');
-    final totp = find.widgetWithText(NavigationDestination, 'TOTP');
+    final totp = find.widgetWithText(NavigationDestination, 'Codes');
     final add = find.byType(FloatingActionButton);
     Rect bodyBounds() {
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
@@ -290,6 +292,45 @@ void main() {
     expect(tester.getTopLeft(add), fabOffset);
   });
 
+  testWidgets(
+    'desktop opens an unselected group menu on the first right-click',
+    (tester) async {
+      service.createGroup(service.db!.root, 'Accounts');
+      await openExplorer(tester, 1100);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ExplorerScreen)),
+      );
+      await tester.tap(
+        find.text('Accounts'),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+      expect(container.read(currentGroupPathProvider), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'mobile aligns the group list and adds groups from group actions',
+    (tester) async {
+      service.createGroup(service.db!.root, 'Accounts');
+      await openExplorer(tester, 390);
+      final search = find.byType(TextField);
+      final groupRow = find
+          .ancestor(of: find.text('Accounts'), matching: find.byType(Material))
+          .first;
+      final gutter = tester.getTopLeft(search).dx;
+      expect(tester.getTopLeft(find.text('Groups')).dx, gutter);
+      expect(tester.getTopLeft(groupRow).dx, gutter);
+
+      await tap(tester, find.byTooltip('Group actions'));
+      await tap(tester, find.text('Add Group'));
+      expect(find.text('Group Name'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final wide in [true, false]) {
     final layout = wide ? 'wide' : 'narrow';
     testWidgets(
@@ -298,10 +339,19 @@ void main() {
         await openExplorer(tester, wide ? 1200 : 390);
         final context = tester.element(find.byType(ExplorerScreen));
         final mobile = Theme.of(context).platform == TargetPlatform.android;
-        await tap(tester, wide ? find.byTooltip('More') : find.text('More'));
+        await tap(
+          tester,
+          wide
+              ? find.byTooltip('More')
+              : find.widgetWithText(NavigationDestination, 'More'),
+        );
 
         expect(find.text('Settings'), findsWidgets);
         expect(find.text('About'), mobile ? findsOneWidget : findsNothing);
+        if (!wide) {
+          expect(find.text('Import and export'), findsOneWidget);
+          expect(find.text('Import CSV'), findsOneWidget);
+        }
       },
       variant: TargetPlatformVariant({
         TargetPlatform.windows,
@@ -316,12 +366,10 @@ void main() {
       final upload = wide
           ? find.byTooltip('Sync to Cloud')
           : find.text('Sync to Cloud');
-      if (!wide) await tap(tester, find.byTooltip('More'));
-      expect(upload, findsNothing);
       if (!wide) {
-        Navigator.of(tester.element(find.text('Select'))).pop();
-        await tester.pumpAndSettle();
+        await tap(tester, find.widgetWithText(NavigationDestination, 'More'));
       }
+      expect(upload, findsNothing);
 
       if (wide) {
         git.config = const GitSyncConfig(
@@ -340,7 +388,6 @@ void main() {
       ProviderScope.containerOf(tester.element(find.byType(ExplorerScreen)))
           .invalidate(activeSyncBackendEnabledProvider);
       await tester.pumpAndSettle();
-      if (!wide) await tap(tester, find.byTooltip('More'));
       expect(upload, findsOneWidget);
     });
 
@@ -450,7 +497,7 @@ void main() {
         expect(find.byTooltip('Save'), findsOneWidget);
         expect(find.byTooltip('Delete selected'), findsOneWidget);
       } else {
-        await tap(tester, find.byTooltip('More'));
+        await tap(tester, find.byTooltip('Group actions'));
         await tap(tester, find.text('Select'));
       }
       expect(find.text('0 selected'), findsOneWidget);

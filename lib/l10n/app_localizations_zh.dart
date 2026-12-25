@@ -307,6 +307,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rootDirectory => '根目录';
 
   @override
+  String get groupActions => '分组操作';
+
+  @override
+  String get entryActions => '条目操作';
+
+  @override
   String get thisGroupIsEmpty => '此分组为空';
 
   @override
@@ -504,27 +510,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webdavSync => 'WebDAV 同步';
 
   @override
-  String get webdavProfiles => 'WebDAV 配置档案';
+  String get webdavProfiles => 'WebDAV 配置';
 
   @override
-  String get webdavProfile => 'WebDAV 档案';
+  String get webdavProfile => 'WebDAV 配置';
 
   @override
-  String get profileName => '档案名称';
+  String get profileName => '配置名称';
 
   @override
-  String get newProfile => '新建档案';
+  String get newProfile => '新建配置';
 
   @override
-  String get selectWebDavProfile => '选择 WebDAV 档案';
+  String get selectWebDavProfile => '选择 WebDAV 配置';
 
   @override
   String deleteProfileConfirm(Object name) {
-    return '确定删除档案「$name」？';
+    return '删除配置「$name」？';
   }
 
   @override
-  String get cannotDeleteLastProfile => '至少保留一个 WebDAV 档案';
+  String get cannotDeleteLastProfile => '至少保留一个 WebDAV 配置';
 
   @override
   String get autoSyncOnSave => '保存时自动同步到云端';
@@ -757,10 +763,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get english => 'English';
 
   @override
-  String get groups => '个分组';
+  String get groups => '分组';
 
   @override
-  String get entries => '个条目';
+  String get entries => '条目';
 
   @override
   String get closeBehavior => '关闭窗口时';
@@ -790,16 +796,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exit => '退出';
 
   @override
-  String get autoLock => '自动锁定';
+  String get autoLock => '闲置时锁定';
 
   @override
-  String get autoLockDescription => '无操作后自动锁定数据库';
-
-  @override
-  String get autoSave => '自动保存';
-
-  @override
-  String get autoSaveDescription => '无操作后自动保存数据库';
+  String get autoSave => '闲置时保存';
 
   @override
   String get seconds => '秒';
@@ -887,10 +887,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sourceCode => '源代码';
 
   @override
-  String get reportIssue => '报告问题';
-
-  @override
-  String get reportIssueDescription => '反馈 Bug 或建议';
+  String get reportIssue => '问题与建议';
 
   @override
   String get linkCopied => '链接已复制';
@@ -1070,6 +1067,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importCsv => '导入 CSV';
 
   @override
+  String get importExport => '导入与导出';
+
+  @override
   String get exportCsv => '导出 CSV';
 
   @override
@@ -1096,9 +1096,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportLogs => '导出日志';
-
-  @override
-  String get exportLogsDescription => '将应用日志文件保存到指定位置';
 
   @override
   String get noLogsToExport => '暂无日志文件';
@@ -1397,7 +1394,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get entriesTab => '条目';
 
   @override
-  String get totpTab => 'TOTP';
+  String get totpTab => '验证码';
 
   @override
   String get searchTab => '搜索';
@@ -1883,7 +1880,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserIntegrationSaveFailed => '无法保存浏览器集成设置，请重试。';
 
   @override
-  String get nextTotpCode => '下一个验证码';
+  String get nextTotpCode => '下一个';
 
   @override
   String get copyNextTotp => '复制下一个验证码';
