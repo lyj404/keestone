@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/logger.dart';
@@ -21,6 +22,7 @@ import '../../../core/widgets/password_generator_dialog.dart';
 import '../../../core/widgets/entry_list_tile.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/move_to_group_dialog.dart';
+import '../../../core/widgets/reorder_dialog.dart';
 import '../../../core/widgets/attachments_section.dart';
 import '../../../core/services/background_service.dart';
 import '../../../core/widgets/toast.dart';
@@ -30,15 +32,18 @@ import '../../entry/widgets/username_suggest_field.dart';
 import '../../database/data/database_service.dart'
     show DatabaseService, SyncAuditChange, SyncAuditReport;
 import '../../database/providers/database_provider.dart';
+import '../../entry/data/entry_fields.dart';
 import '../../favorite/data/favorite_service.dart';
 import '../../favorite/widgets/favorites_view.dart';
 import '../../template/data/template_service.dart';
+import '../../template/widgets/template_picker.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../sync/providers/sync_provider.dart';
 import '../../sync/data/sync_service.dart' show SyncException, SyncErrorType;
 import '../../totp/data/totp_service.dart';
 import '../../totp/data/totp_ticker.dart';
 import '../../totp/widgets/totp_edit_sheet.dart';
+import '../../totp/widgets/totp_next_code.dart';
 import '../../search/providers/search_provider.dart';
 import '../providers/explorer_provider.dart';
 part 'explorer_layouts.dart';
@@ -282,8 +287,8 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody>
               : (entry) => _togglePin(context, ref, entry),
           onToggleFavoritesView: isRecycleBin
               ? null
-              : () => ref.read(favoritesViewProvider.notifier).state =
-                    !ref.read(favoritesViewProvider),
+              : () => ref.read(favoritesViewProvider.notifier).state = !ref
+                    .read(favoritesViewProvider),
           onDeleteGroup: isRecycleBin
               ? null
               : (group) => _deleteGroup(context, ref, group),

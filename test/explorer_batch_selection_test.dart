@@ -248,6 +248,48 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('mobile explorer resizes only for the active search keyboard', (
+    tester,
+  ) async {
+    await openExplorer(tester, 390);
+    addTearDown(tester.view.resetViewInsets);
+    final home = find.widgetWithText(NavigationDestination, 'Home');
+    final more = find.widgetWithText(NavigationDestination, 'More');
+    final totp = find.widgetWithText(NavigationDestination, 'TOTP');
+    final add = find.byType(FloatingActionButton);
+    Rect bodyBounds() {
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      return tester.getRect(find.byWidget(scaffold.body!));
+    }
+
+    final homeBounds = bodyBounds();
+    final fabOffset = tester.getTopLeft(add);
+    final navOffset = tester.getTopLeft(find.byType(NavigationBar));
+    await tap(tester, more);
+    final moreBounds = bodyBounds();
+    await tap(tester, home);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(bodyBounds(), homeBounds);
+    expect(tester.getTopLeft(add), fabOffset);
+    expect(tester.getTopLeft(find.byType(NavigationBar)), navOffset);
+
+    await tap(tester, find.byType(TextField));
+    expect(bodyBounds().bottom, lessThan(homeBounds.bottom));
+    await tap(tester, more);
+    expect(bodyBounds(), moreBounds);
+    expect(tester.getTopLeft(find.byType(NavigationBar)), navOffset);
+
+    await tap(tester, totp);
+    final totpBounds = bodyBounds();
+    await tap(tester, find.byTooltip('Search'));
+    expect(bodyBounds().bottom, lessThan(totpBounds.bottom));
+    await tap(tester, home);
+    expect(bodyBounds(), homeBounds);
+    expect(tester.getTopLeft(add), fabOffset);
+  });
+
   for (final wide in [true, false]) {
     final layout = wide ? 'wide' : 'narrow';
     testWidgets(

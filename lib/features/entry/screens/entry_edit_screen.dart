@@ -13,8 +13,10 @@ import '../../../core/widgets/attachments_section.dart';
 import '../../../core/widgets/password_text_field.dart';
 import '../../../core/widgets/password_generator_dialog.dart';
 import '../../../core/widgets/section_card.dart';
+import '../../../core/widgets/reorder_dialog.dart';
 import '../../../core/widgets/button_label.dart';
 import '../../../core/widgets/toast.dart';
+import '../../../core/widgets/keyboard_aware_scaffold.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../database/data/database_service.dart';
 import '../../database/providers/database_provider.dart';
@@ -22,6 +24,7 @@ import '../../explorer/providers/explorer_provider.dart';
 import '../../totp/data/totp_service.dart';
 import '../../totp/widgets/totp_edit_sheet.dart';
 import '../widgets/custom_fields_editor.dart';
+import '../data/entry_fields.dart';
 import '../widgets/username_suggest_field.dart';
 
 part 'entry_edit_sections.dart';
@@ -47,6 +50,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
   final _urlCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   final List<CustomFieldDraft> _customFields = [];
+  List<Object> _fieldOrder = [];
   final Set<String> _loadedCustomFieldKeys = {};
   final List<String> _tags = [];
   bool _isEdit = false;
@@ -154,6 +158,13 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
         _expiryDate = entry.times.expiry.time;
         _totpConfig = _totpService.loadFromEntry(entry);
         _loadCustomFields(entry);
+        final customByKey = {
+          for (final field in _customFields) field.originalKey: field,
+        };
+        _fieldOrder = [
+          for (final key in entry.fields.keys.where(isVisibleEntryField))
+            customByKey[key] ?? (key as Object),
+        ];
         final entryTags = entry.tags;
         if (entryTags != null) _tags.addAll(entryTags);
         return;
@@ -207,6 +218,116 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
     super.dispose();
   }
 
+  List<Object> get _orderedFields => {
+    ..._fieldOrder.where(
+      (field) => field is String || _customFields.contains(field),
+    ),
+    ...AppConstants.standardKeys,
+    ..._customFields,
+  }.toList();
+
+  Future<void> _reorderFields() async {
+    final l10n = AppLocalizations.of(context)!;
+    final order = await showReorderDialog(
+      context,
+      title: l10n.reorderFields,
+      items: _orderedFields,
+      label: (field) => switch (field) {
+        String key => entryFieldLabel(key, l10n),
+        CustomFieldDraft draft when draft.name.isNotEmpty => draft.name,
+        _ => l10n.unnamedField,
+      },
+    );
+    if (!mounted || order == null) return;
+    setState(() => _fieldOrder = order);
+    _onFormChanged();
+  }
+
+  Map<String, Widget> _standardFields(AppLocalizations l10n) => {
+    'Title': TextFormField(
+      controller: _titleCtrl,
+      autofocus: !_isEdit,
+      onChanged: (value) {
+        if (_showTitleError && value.trim().isNotEmpty) {
+          setState(() => _showTitleError = false);
+        }
+      },
+      decoration: InputDecoration(
+        labelText: l10n.title,
+        errorText: _showTitleError ? l10n.entryTitleRequired : null,
+        prefixIcon: const Icon(Icons.title_rounded),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
+    ),
+    'UserName': UsernameSuggestField(
+      controller: _usernameCtrl,
+      labelText: l10n.username,
+      excludeEntry: _entry,
+      decoration: InputDecoration(
+        labelText: l10n.username,
+        prefixIcon: const Icon(Icons.person_outline_rounded),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
+    ),
+    'URL': TextFormField(
+      controller: _urlCtrl,
+      decoration: InputDecoration(
+        labelText: l10n.url,
+        prefixIcon: const Icon(Icons.link_rounded),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
+    ),
+    'Password': Column(
+      children: [
+        PasswordTextField(
+          controller: _passwordCtrl,
+          labelText: l10n.password,
+          showStrengthIndicator: true,
+        ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () async {
+              final password = await showPasswordGeneratorDialog(context);
+              if (password != null) {
+                _passwordCtrl.text = password;
+              }
+            },
+            icon: const Icon(Icons.casino_outlined, size: 16),
+            label: ButtonLabel(l10n.generatePassword),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+          ),
+        ),
+      ],
+    ),
+    'Notes': TextFormField(
+      controller: _notesCtrl,
+      decoration: InputDecoration(
+        labelText: l10n.notes,
+        prefixIcon: const Icon(Icons.note_outlined),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
+      maxLines: 4,
+    ),
+  };
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -218,7 +339,7 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
         if (didPop) return;
         unawaited(_confirmDiscardChanges());
       },
-      child: Scaffold(
+      child: KeyboardAwareScaffold(
         appBar: AppBar(
           title: Text(_isEdit ? l10n.editEntry : l10n.newEntry),
           actions: [
@@ -230,111 +351,21 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
             controller: _scrollController,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              // Basic info card
               _SectionCard(
                 children: [
-                  TextFormField(
-                    controller: _titleCtrl,
-                    autofocus: !_isEdit,
-                    onChanged: (value) {
-                      if (_showTitleError && value.trim().isNotEmpty) {
-                        setState(() => _showTitleError = false);
-                      }
-                    },
-                    decoration: InputDecoration(
-                      labelText: l10n.title,
-                      errorText: _showTitleError
-                          ? l10n.entryTitleRequired
-                          : null,
-                      prefixIcon: const Icon(Icons.title_rounded),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.15),
-                  ),
-                  UsernameSuggestField(
-                    controller: _usernameCtrl,
-                    labelText: l10n.username,
-                    excludeEntry: _entry,
-                    decoration: InputDecoration(
-                      labelText: l10n.username,
-                      prefixIcon: const Icon(Icons.person_outline_rounded),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.15),
-                  ),
-                  TextFormField(
-                    controller: _urlCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.url,
-                      prefixIcon: const Icon(Icons.link_rounded),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              // Password card
-              _SectionCard(
-                children: [
-                  PasswordTextField(
-                    controller: _passwordCtrl,
-                    labelText: l10n.password,
-                    showStrengthIndicator: true,
-                  ),
-                  const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
-                      onPressed: () async {
-                        final password = await showPasswordGeneratorDialog(
-                          context,
-                        );
-                        if (password != null) {
-                          _passwordCtrl.text = password;
-                        }
-                      },
-                      icon: const Icon(Icons.casino_outlined, size: 16),
-                      label: ButtonLabel(l10n.generatePassword),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
+                      onPressed: _reorderFields,
+                      icon: const Icon(Icons.drag_handle_rounded),
+                      label: ButtonLabel(l10n.reorderFields),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _SectionCard(
-                children: [
-                  TextFormField(
-                    controller: _notesCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.notes,
-                      prefixIcon: const Icon(Icons.note_outlined),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                    maxLines: 4,
+                  CustomFieldsEditor(
+                    fields: _customFields,
+                    onChanged: _onFormChanged,
+                    fieldOrder: _orderedFields,
+                    standardFields: _standardFields(l10n),
                   ),
                 ],
               ),
@@ -437,16 +468,6 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
                   ],
                 ],
               ),
-              // Custom fields
-              const SizedBox(height: 12),
-              _SectionCard(
-                children: [
-                  CustomFieldsEditor(
-                    fields: _customFields,
-                    onChanged: _onFormChanged,
-                  ),
-                ],
-              ),
               // Tags
               if (_entry != null) ...[
                 const SizedBox(height: 12),
@@ -526,14 +547,24 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
     final effectiveExpires = _expires && _expiryDate != null;
     entry.times.expires = effectiveExpires;
     entry.times.expiry = KdbxTime(effectiveExpires ? _expiryDate : null);
-    entry.fields['Title'] = KdbxTextField.fromText(text: _titleCtrl.text);
-    entry.fields['UserName'] = KdbxTextField.fromText(text: _usernameCtrl.text);
-    entry.fields['Password'] = KdbxTextField.fromText(
-      text: _passwordCtrl.text,
-      protected: true,
-    );
-    entry.fields['URL'] = KdbxTextField.fromText(text: _urlCtrl.text);
-    entry.fields['Notes'] = KdbxTextField.fromText(text: _notesCtrl.text);
+    final standardValues = {
+      'Title': _titleCtrl.text,
+      'UserName': _usernameCtrl.text,
+      'Password': _passwordCtrl.text,
+      'URL': _urlCtrl.text,
+      'Notes': _notesCtrl.text,
+    };
+    for (final MapEntry(key: key, value: text) in standardValues.entries) {
+      final previous = entry.fields[key];
+      // Explicitly ordered fields need a stored value to retain their position.
+      if (previous == null && text.isEmpty && !_fieldOrder.contains(key)) {
+        continue;
+      }
+      entry.fields[key] = KdbxTextField.fromText(
+        text: text,
+        protected: isProtectedEntryField(key, previous),
+      );
+    }
 
     // Only remove fields this form loaded. Autofill can remember an app while
     // the editor stays open, so newly added fields must survive this save.
@@ -551,6 +582,13 @@ class _EntryEditScreenState extends ConsumerState<EntryEditScreen> {
     for (final f in _customFields) {
       entry.fields[f.name] = f.toKdbxField();
     }
+
+    setEntryFieldOrder(
+      entry,
+      _orderedFields.map(
+        (field) => field is CustomFieldDraft ? field.name : field as String,
+      ),
+    );
 
     // Save tags
     entry.tags = _tags.isEmpty ? null : List.from(_tags);

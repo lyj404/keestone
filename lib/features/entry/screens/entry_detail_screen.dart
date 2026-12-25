@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kpasslib/kpasslib.dart';
 
-import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/clipboard_utils.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/widgets/attachments_section.dart';
@@ -17,6 +16,7 @@ import '../../database/providers/database_provider.dart';
 import '../../explorer/providers/explorer_provider.dart';
 import '../../favorite/data/favorite_service.dart';
 import '../../totp/widgets/totp_display_widget.dart';
+import '../data/entry_fields.dart';
 
 class EntryDetailScreen extends ConsumerWidget {
   final String entryUuid;
@@ -60,6 +60,7 @@ class EntryDetailScreen extends ConsumerWidget {
     }
     if (entry == null) {
       return Scaffold(
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(title: Text(l10n.entry)),
         body: EmptyState(
           icon: Icons.error_outline_rounded,
@@ -75,9 +76,11 @@ class EntryDetailScreen extends ConsumerWidget {
         ref.read(activeEntryProvider.notifier).state = matchedEntry;
       }
     });
-    final title = matchedEntry.fields['Title']?.text ?? '';
+    final titleField = matchedEntry.fields['Title'];
+    final title = titleField is ProtectedTextField
+        ? protectedFieldMask
+        : titleField?.text ?? '';
     final colorScheme = Theme.of(context).colorScheme;
-    final isNarrow = MediaQuery.sizeOf(context).width < 600;
     final group = matchedEntry.parent;
     // Check recycle bin using database metadata instead of icon comparison.
     final db = ref.read(databaseServiceProvider).db;
@@ -86,6 +89,7 @@ class EntryDetailScreen extends ConsumerWidget {
         recycleBinUuid != null && group?.uuid == recycleBinUuid;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: Text(
           title.isEmpty ? l10n.entryDetail : title,
@@ -110,9 +114,7 @@ class EntryDetailScreen extends ConsumerWidget {
                     ? Icons.push_pin_rounded
                     : Icons.push_pin_outlined,
                 size: 20,
-                color: isPinnedEntry(matchedEntry)
-                    ? colorScheme.primary
-                    : null,
+                color: isPinnedEntry(matchedEntry) ? colorScheme.primary : null,
               ),
               tooltip: isPinnedEntry(matchedEntry)
                   ? l10n.unpinEntry
@@ -178,67 +180,28 @@ class EntryDetailScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          if (isNarrow && title.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Center(
-              child: Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Icon(
-                  Icons.key_rounded,
-                  color: colorScheme.onPrimaryContainer,
-                  size: 28,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 24),
-          ],
-          if (!isNarrow && title.isNotEmpty)
-            _SectionCard(
-              children: [_FieldRow(label: l10n.title, value: title)],
-            ),
-          // Credentials card
           _SectionCard(
             children: [
-              _FieldRow(
-                label: l10n.username,
-                value: matchedEntry.fields['UserName']?.text ?? '',
-                showCopy: true,
-              ),
-              _PasswordField(
-                value: matchedEntry.fields['Password']?.text ?? '',
-              ),
+              for (final field in matchedEntry.fields.entries)
+                if (isVisibleEntryField(field.key) &&
+                    field.value.text.isNotEmpty)
+                  if (isProtectedEntryField(field.key, field.value))
+                    _PasswordField(
+                      key: ValueKey(field.key),
+                      value: field.value.text,
+                      label: entryFieldLabel(field.key, l10n),
+                    )
+                  else
+                    _FieldRow(
+                      key: ValueKey(field.key),
+                      label: entryFieldLabel(field.key, l10n),
+                      value: field.value.text,
+                      showCopy: field.key != 'Title' && field.key != 'Notes',
+                      multiline: field.key == 'Notes',
+                    ),
             ],
           ),
-          // TOTP
           TotpDisplayWidget(entry: matchedEntry),
-          // Details card
-          if ((matchedEntry.fields['URL']?.text ?? '').isNotEmpty ||
-              (matchedEntry.fields['Notes']?.text ?? '').isNotEmpty)
-            _SectionCard(
-              children: [
-                _FieldRow(
-                  label: l10n.url,
-                  value: matchedEntry.fields['URL']?.text ?? '',
-                  showCopy: true,
-                ),
-                _FieldRow(
-                  label: l10n.notes,
-                  value: matchedEntry.fields['Notes']?.text ?? '',
-                  multiline: true,
-                ),
-              ],
-            ),
           // Tags
           if (matchedEntry.tags != null && matchedEntry.tags!.isNotEmpty)
             _SectionCard(children: [_TagsRow(tags: matchedEntry.tags!)]),
@@ -250,28 +213,6 @@ class EntryDetailScreen extends ConsumerWidget {
                 _ExpirationRow(expiryDate: matchedEntry.times.expiry.time!),
               ],
             ),
-          // Custom fields (TOTP internals like TimeOtp-* stay in the TOTP card)
-          ...() {
-            final custom = matchedEntry.fields.entries
-                .where((e) => !AppConstants.isInternalField(e.key))
-                .toList();
-            if (custom.isEmpty) return <Widget>[];
-            return [
-              _SectionCard(
-                children: [
-                  for (final e in custom)
-                    if (e.value is ProtectedTextField)
-                      _PasswordField(value: e.value.text, label: e.key)
-                    else
-                      _FieldRow(
-                        label: e.key,
-                        value: e.value.text,
-                        showCopy: true,
-                      ),
-                ],
-              ),
-            ];
-          }(),
           // Attachments
           if (matchedEntry.binaries.isNotEmpty) ...[
             AttachmentsSection(
@@ -444,6 +385,7 @@ class _FieldRow extends StatelessWidget {
   final bool multiline;
 
   const _FieldRow({
+    super.key,
     required this.label,
     required this.value,
     this.showCopy = false,
@@ -462,17 +404,18 @@ class _FieldRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
-                  letterSpacing: 0.3,
+              Expanded(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    letterSpacing: 0.3,
+                  ),
                 ),
               ),
               if (showCopy) ...[
-                const Spacer(),
                 SizedBox(
                   width: 30,
                   height: 30,
@@ -504,7 +447,7 @@ class _FieldRow extends StatelessWidget {
 class _PasswordField extends StatefulWidget {
   final String value;
   final String? label;
-  const _PasswordField({required this.value, this.label});
+  const _PasswordField({super.key, required this.value, this.label});
 
   @override
   State<_PasswordField> createState() => _PasswordFieldState();
@@ -512,6 +455,12 @@ class _PasswordField extends StatefulWidget {
 
 class _PasswordFieldState extends State<_PasswordField> {
   bool _visible = false;
+
+  @override
+  void didUpdateWidget(covariant _PasswordField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) _visible = false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -525,16 +474,17 @@ class _PasswordFieldState extends State<_PasswordField> {
         children: [
           Row(
             children: [
-              Text(
-                widget.label ?? l10n.password,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
-                  letterSpacing: 0.3,
+              Expanded(
+                child: Text(
+                  widget.label ?? l10n.password,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    letterSpacing: 0.3,
+                  ),
                 ),
               ),
-              const Spacer(),
               SizedBox(
                 width: 30,
                 height: 30,
@@ -559,20 +509,27 @@ class _PasswordFieldState extends State<_PasswordField> {
                   padding: EdgeInsets.zero,
                   onPressed: () {
                     copyToClipboardWithAutoClear(widget.value);
-                    showToast(context, l10n.copiedPassword);
+                    showToast(
+                      context,
+                      l10n.copiedField(widget.label ?? l10n.password),
+                    );
                   },
                 ),
               ),
             ],
           ),
           const SizedBox(height: 4),
-          SelectableText(
-            _visible ? widget.value : '●' * widget.value.length,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontFamily: _visible ? null : 'monospace',
-              letterSpacing: _visible ? null : 2,
+          if (!_visible)
+            const Text(
+              protectedFieldMask,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          else
+            SelectableText(
+              widget.value,
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
-          ),
         ],
       ),
     );

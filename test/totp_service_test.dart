@@ -40,6 +40,25 @@ void main() {
       expect(service.timeWindow(config, nextStep), 3);
     });
 
+    test('preview becomes current at the next non-default window', () {
+      final config = service.parseUri(
+        'otpauth://totp/Test?secret=$sampleSeed&period=29&digits=8',
+      )!;
+      final boundary = DateTime.fromMillisecondsSinceEpoch(58000, isUtc: true);
+      final before = boundary.subtract(const Duration(milliseconds: 1));
+      final previous = service.generateCodePair(config, at: before);
+      final current = service.generateCodePair(config, at: boundary);
+      expect(previous.current, hasLength(8));
+      expect(previous.next, current.current);
+      expect(
+        current.next,
+        service.generateCode(
+          config,
+          at: boundary.add(const Duration(seconds: 29)),
+        ),
+      );
+    });
+
     test('reads seed settings and falls back past an invalid URI', () {
       final entry = _emptyEntry();
       entry.fields['otp'] = KdbxTextField.fromText(

@@ -97,6 +97,8 @@ class _NarrowLayout extends ConsumerStatefulWidget {
 
 class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
   final _searchController = TextEditingController();
+  final _entrySearchFocus = FocusNode(debugLabel: 'Entry search');
+  final _totpSearchFocus = FocusNode(debugLabel: 'TOTP search');
   final _totpService = TotpService();
   final _totpTabKey = GlobalKey();
   late final DatabaseService _databaseService;
@@ -108,14 +110,26 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
   void initState() {
     super.initState();
     _databaseService = ref.read(databaseServiceProvider);
+    _entrySearchFocus.addListener(_onSearchFocusChanged);
+    _totpSearchFocus.addListener(_onSearchFocusChanged);
   }
 
   @override
   void dispose() {
+    _entrySearchFocus.dispose();
+    _totpSearchFocus.dispose();
     _searchController.dispose();
     _searchDebounce?.cancel();
     if (_searchQuery.isNotEmpty) _databaseService.clearSearchIndex();
     super.dispose();
+  }
+
+  void _onSearchFocusChanged() => setState(() {});
+
+  void _openEntry(KdbxEntry entry) {
+    _entrySearchFocus.unfocus();
+    _totpSearchFocus.unfocus();
+    widget.onEntryOpen(entry);
   }
 
   void _toggleFab() {
@@ -131,8 +145,17 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
     final tabIndex = ref.watch(mobileTabIndexProvider);
+    final searchHasFocus = switch (tabIndex) {
+      0 => !widget.isMultiSelect && _entrySearchFocus.hasFocus,
+      1 => _totpSearchFocus.hasFocus,
+      _ => false,
+    };
 
     return Scaffold(
+      // The window can retain an IME inset briefly after another route or
+      // tab closes its keyboard. Only this screen's active search needs it.
+      resizeToAvoidBottomInset:
+          searchHasFocus && (ModalRoute.isCurrentOf(context) ?? true),
       appBar: _buildAppBar(context, l10n, colorScheme, tabIndex),
       body: GestureDetector(
         onTap: _closeFab,
@@ -385,6 +408,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: TextField(
         controller: _searchController,
+        focusNode: _entrySearchFocus,
         textInputAction: TextInputAction.search,
         style: TextStyle(fontSize: 15, color: colorScheme.onSurface),
         decoration: InputDecoration(
@@ -424,7 +448,10 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
         ),
         onChanged: _onSearchChanged,
-        onSubmitted: _applySearch,
+        onSubmitted: (value) {
+          _applySearch(value);
+          _entrySearchFocus.unfocus();
+        },
       ),
     );
   }
@@ -466,7 +493,8 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
       case 1:
         return _MobileTotpTab(
           key: _totpTabKey,
-          onEntryOpen: widget.onEntryOpen,
+          searchFocus: _totpSearchFocus,
+          onEntryOpen: _openEntry,
           totpService: _totpService,
         );
       case 2:
@@ -505,7 +533,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
           child: _searchQuery.isNotEmpty
               ? _MobileSearchResults(
                   query: _searchQuery,
-                  onEntryOpen: widget.onEntryOpen,
+                  onEntryOpen: _openEntry,
                 )
               : _MobileEntryListBody(
                   currentGroup: widget.currentGroup,
@@ -513,7 +541,7 @@ class _NarrowLayoutState extends ConsumerState<_NarrowLayout> {
                   selectedEntry: widget.selectedEntry,
                   onGroupTap: widget.onGroupTap,
                   onEntrySelect: widget.onEntrySelect,
-                  onEntryOpen: widget.onEntryOpen,
+                  onEntryOpen: _openEntry,
                   onDeleteEntry: widget.onDeleteEntry,
                   onRestoreEntry: widget.onRestoreEntry,
                   onMoveEntry: widget.onMoveEntry,

@@ -1,5 +1,41 @@
 part of 'explorer_screen.dart';
 
+Future<void> _reorderSiblingGroups(
+  BuildContext context,
+  WidgetRef ref,
+  KdbxGroup parent,
+) async {
+  final service = ref.read(databaseServiceProvider);
+  final db = service.db;
+  final original = parent.groups.toList();
+  final reorderable = original
+      .where((group) => !service.isRecycleBinGroup(group))
+      .toList();
+  if (db == null || reorderable.length < 2) return;
+  final order = await showReorderDialog(
+    context,
+    title: AppLocalizations.of(context)!.reorderGroups,
+    items: reorderable,
+    label: (group) => group.name,
+  );
+  if (!context.mounted ||
+      order == null ||
+      !identical(db, service.db) ||
+      !identical(parent, db.getGroup(uuid: parent.uuid)) ||
+      !listEquals(original, parent.groups) ||
+      listEquals(order, reorderable)) {
+    return;
+  }
+  final sorted = order.iterator;
+  for (var index = 0; index < original.length; index++) {
+    if (service.isRecycleBinGroup(original[index])) continue;
+    sorted.moveNext();
+    parent.groups[index] = sorted.current;
+  }
+  service.markDirty();
+  refreshExplorerLists(ref);
+}
+
 extension _ExplorerActions on _ExplorerBodyState {
   void _showOfflineModeDialog(String? reason) {
     final l10n = AppLocalizations.of(context)!;

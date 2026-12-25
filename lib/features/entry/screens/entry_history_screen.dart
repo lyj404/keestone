@@ -10,6 +10,7 @@ import '../../../core/widgets/button_label.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../database/providers/database_provider.dart';
 import '../../explorer/providers/explorer_provider.dart';
+import '../data/entry_fields.dart';
 
 class EntryHistoryScreen extends ConsumerWidget {
   final String entryUuid;
@@ -49,6 +50,7 @@ class EntryHistoryScreen extends ConsumerWidget {
     }
     if (entry == null) {
       return Scaffold(
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(title: Text(l10n.history)),
         body: Center(child: Text(l10n.entryNotFound)),
       );
@@ -62,6 +64,7 @@ class EntryHistoryScreen extends ConsumerWidget {
       );
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(title: Text(l10n.history)),
       body: history.isEmpty
           ? Center(
@@ -112,11 +115,7 @@ class EntryHistoryScreen extends ConsumerWidget {
   ) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
-    final title = historyEntry.fields['Title']?.text ?? '';
-    final username = historyEntry.fields['UserName']?.text ?? '';
-    final password = historyEntry.fields['Password']?.text ?? '';
-    final url = historyEntry.fields['URL']?.text ?? '';
-    final notes = historyEntry.fields['Notes']?.text ?? '';
+    final title = _historyFieldSummary(historyEntry, 'Title');
     final modTime = historyEntry.times.modification.timeOrZero;
     final timeStr =
         '${modTime.year}-${modTime.month.toString().padLeft(2, '0')}-${modTime.day.toString().padLeft(2, '0')} '
@@ -223,31 +222,14 @@ class EntryHistoryScreen extends ConsumerWidget {
                 controller: scrollCtrl,
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                 children: [
-                  if (title.isNotEmpty)
-                    _DetailField(label: l10n.title, value: title),
-                  if (username.isNotEmpty)
-                    _DetailField(label: l10n.username, value: username),
-                  if (password.isNotEmpty)
-                    _DetailField(
-                      label: l10n.password,
-                      value: password,
-                      obscure: true,
-                      copyLabel: l10n.password,
-                    ),
-                  if (url.isNotEmpty) _DetailField(label: l10n.url, value: url),
-                  if (notes.isNotEmpty)
-                    _DetailField(label: l10n.notes, value: notes),
-                  // Custom fields
-                  for (final e in historyEntry.fields.entries)
-                    if (![
-                          'Title',
-                          'UserName',
-                          'Password',
-                          'URL',
-                          'Notes',
-                        ].contains(e.key) &&
-                        e.value.text.isNotEmpty)
-                      _DetailField(label: e.key, value: e.value.text),
+                  for (final field in historyEntry.fields.entries)
+                    if (isVisibleEntryField(field.key) &&
+                        field.value.text.isNotEmpty)
+                      _DetailField(
+                        label: entryFieldLabel(field.key, l10n),
+                        value: field.value.text,
+                        obscure: isProtectedEntryField(field.key, field.value),
+                      ),
                 ],
               ),
             ),
@@ -352,6 +334,14 @@ class EntryHistoryScreen extends ConsumerWidget {
   }
 }
 
+String _historyFieldSummary(KdbxEntry entry, String key) {
+  final field = entry.fields[key];
+  if (field is ProtectedTextField && field.text.isNotEmpty) {
+    return protectedFieldMask;
+  }
+  return field?.text ?? '';
+}
+
 class _HistoryTile extends StatelessWidget {
   final KdbxEntry historyEntry;
   final VoidCallback onTap;
@@ -363,8 +353,8 @@ class _HistoryTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final brightness = Theme.of(context).brightness;
     final modTime = historyEntry.times.modification.timeOrZero;
-    final title = historyEntry.fields['Title']?.text ?? '';
-    final username = historyEntry.fields['UserName']?.text ?? '';
+    final title = _historyFieldSummary(historyEntry, 'Title');
+    final username = _historyFieldSummary(historyEntry, 'UserName');
     final timeStr =
         '${modTime.year}-${modTime.month.toString().padLeft(2, '0')}-${modTime.day.toString().padLeft(2, '0')} '
         '${modTime.hour.toString().padLeft(2, '0')}:${modTime.minute.toString().padLeft(2, '0')}';
@@ -441,13 +431,11 @@ class _DetailField extends StatefulWidget {
   final String label;
   final String value;
   final bool obscure;
-  final String? copyLabel;
 
   const _DetailField({
     required this.label,
     required this.value,
     this.obscure = false,
-    this.copyLabel,
   });
 
   @override
@@ -469,16 +457,17 @@ class _DetailFieldState extends State<_DetailField> {
         children: [
           Row(
             children: [
-              Text(
-                widget.label,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
-                  letterSpacing: 0.3,
+              Expanded(
+                child: Text(
+                  widget.label,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    letterSpacing: 0.3,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (widget.obscure)
                 SizedBox(
                   width: 30,
@@ -495,7 +484,7 @@ class _DetailFieldState extends State<_DetailField> {
                     onPressed: () => setState(() => _visible = !_visible),
                   ),
                 ),
-              if (widget.copyLabel != null)
+              if (widget.obscure)
                 SizedBox(
                   width: 30,
                   height: 30,
@@ -512,13 +501,17 @@ class _DetailFieldState extends State<_DetailField> {
             ],
           ),
           const SizedBox(height: 4),
-          SelectableText(
-            obscure ? '●' * widget.value.length : widget.value,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontFamily: obscure ? 'monospace' : null,
-              letterSpacing: obscure ? 2 : null,
+          if (obscure)
+            const Text(
+              protectedFieldMask,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          else
+            SelectableText(
+              widget.value,
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
-          ),
         ],
       ),
     );

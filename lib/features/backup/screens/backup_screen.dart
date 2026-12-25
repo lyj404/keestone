@@ -30,6 +30,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final retentionAsync = ref.watch(backupRetentionProvider);
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(title: Text(l10n.databaseBackup)),
       body: Center(
         child: ConstrainedBox(

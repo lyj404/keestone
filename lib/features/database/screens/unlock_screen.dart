@@ -13,6 +13,7 @@ import '../../../core/widgets/button_label.dart';
 import '../../../core/providers/biometric_provider.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../core/utils/logger.dart';
+import '../../../core/widgets/keyboard_aware_scaffold.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../backup/data/backup_service.dart';
 import '../data/atomic_file_store.dart';
@@ -168,10 +169,13 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     // Deep-link (keestone://unlock) resolution is async: show nothing until
     // the target vault is known (resolution itself redirects when none).
     if (!_deepLinkResolved) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: Center(child: CircularProgressIndicator()),
+      );
     }
 
-    return Scaffold(
+    return KeyboardAwareScaffold(
       appBar: AppBar(
         title: Text(l10n.unlockDatabase),
         actions: [

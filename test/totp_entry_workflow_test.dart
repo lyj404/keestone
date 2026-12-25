@@ -113,11 +113,18 @@ void main() {
     expect(find.text('Standard account'), findsOneWidget);
     expect(find.text('Deleted account'), findsNothing);
     final code = find.textContaining(RegExp(r'^\d{8}$'));
-    final listCode = tester.widget<Text>(code).data;
+    final listCode = tester.widget<Text>(code.first).data;
+    final nextCode = tester.widget<Text>(code.last).data;
 
     await tester.tap(find.text('External account'));
     await tester.pumpAndSettle();
     expect(find.text(listCode!), findsOneWidget);
+    final copyNext = find.byTooltip('Copy next code');
+    expect(copyNext, findsOneWidget);
+    await tester.tap(copyNext);
+    await tester.pumpAndSettle();
+    expect(clipboard, nextCode);
+    await clearClipboardIfCopied();
     final copy = find.descendant(
       of: find.byType(TotpDisplayWidget),
       matching: find.byTooltip('Copy'),

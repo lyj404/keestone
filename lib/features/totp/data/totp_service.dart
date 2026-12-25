@@ -226,6 +226,14 @@ class TotpService {
     );
   }
 
+  ({String current, String next}) generateCodePair(
+    TotpConfig config, {
+    required DateTime at,
+  }) => (
+    current: generateCode(config, at: at),
+    next: generateCode(config, at: at.add(Duration(seconds: config.period))),
+  );
+
   /// Seconds left in the current TOTP window, in [1, period].
   ///
   /// Must use the wall clock — `OTP.remainingSeconds` reads the package's

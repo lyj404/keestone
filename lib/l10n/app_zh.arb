@@ -713,5 +713,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "nextTotpCode": "下一个验证码",
+  "copyNextTotp": "复制下一个验证码",
+  "copiedNextTotp": "已复制下一个验证码",
+  "reorderGroups": "调整分组顺序",
+  "reorderFields": "调整字段顺序",
+  "manageTemplates": "管理模板",
+  "newTemplate": "新建模板",
+  "editTemplate": "编辑模板",
+  "deleteTemplate": "删除模板",
+  "deleteTemplateConfirm": "删除此模板？",
+  "templateName": "模板名称",
+  "templateNameRequired": "请输入模板名称",
+  "addStandardField": "添加内置字段",
+  "unnamedField": "未命名字段"
 }

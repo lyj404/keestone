@@ -115,12 +115,10 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
     if (!_expanded.contains(group)) return;
     final service = ref.read(databaseServiceProvider);
     // The recycle bin always sorts first among siblings.
-    final children = [...group.groups]..sort((a, b) {
-      final aBin = service.isRecycleBinGroup(a) ? 0 : 1;
-      final bBin = service.isRecycleBinGroup(b) ? 0 : 1;
-      if (aBin != bBin) return aBin - bBin;
-      return 0;
-    });
+    final children = [
+      ...group.groups.where(service.isRecycleBinGroup),
+      ...group.groups.where((group) => !service.isRecycleBinGroup(group)),
+    ];
     for (final child in children) {
       result.add(_GroupItem(child, depth));
       _flattenChildren(child, depth + 1, result);
@@ -313,9 +311,17 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
     KdbxGroup group,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final isTrashGroup = ref
-        .read(databaseServiceProvider)
-        .isRecycleBinGroup(group);
+    final service = ref.read(databaseServiceProvider);
+    final isTrashGroup = service.isRecycleBinGroup(group);
+    final parent = group.parent;
+    final canReorder =
+        !widget.isRecycleBin &&
+        !isTrashGroup &&
+        parent != null &&
+        parent.groups
+            .where((sibling) => !service.isRecycleBinGroup(sibling))
+            .skip(1)
+            .isNotEmpty;
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (overlay == null) return;
@@ -337,6 +343,16 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
             child: ListTile(
               leading: const Icon(Icons.delete_forever_rounded),
               title: Text(l10n.emptyRecycleBin),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        if (canReorder)
+          PopupMenuItem(
+            value: 'reorder',
+            child: ListTile(
+              leading: const Icon(Icons.drag_handle_rounded),
+              title: Text(l10n.reorderGroups),
               dense: true,
               contentPadding: EdgeInsets.zero,
             ),
@@ -385,6 +401,9 @@ class _GroupTreeViewState extends ConsumerState<_GroupTreeView> {
     ).then((value) {
       if (!context.mounted) return;
       if (value == 'empty_recycle_bin') _emptyRecycleBin(group);
+      if (value == 'reorder' && parent != null) {
+        unawaited(_reorderSiblingGroups(context, ref, parent));
+      }
       if (value == 'rename') widget.onRenameGroup(group);
       if (value == 'delete') widget.onDeleteGroup(group);
       if (value == 'restore') widget.onRestoreGroup?.call(group);

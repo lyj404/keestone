@@ -1881,4 +1881,46 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get browserIntegrationSaveFailed => '无法保存浏览器集成设置，请重试。';
+
+  @override
+  String get nextTotpCode => '下一个验证码';
+
+  @override
+  String get copyNextTotp => '复制下一个验证码';
+
+  @override
+  String get copiedNextTotp => '已复制下一个验证码';
+
+  @override
+  String get reorderGroups => '调整分组顺序';
+
+  @override
+  String get reorderFields => '调整字段顺序';
+
+  @override
+  String get manageTemplates => '管理模板';
+
+  @override
+  String get newTemplate => '新建模板';
+
+  @override
+  String get editTemplate => '编辑模板';
+
+  @override
+  String get deleteTemplate => '删除模板';
+
+  @override
+  String get deleteTemplateConfirm => '删除此模板？';
+
+  @override
+  String get templateName => '模板名称';
+
+  @override
+  String get templateNameRequired => '请输入模板名称';
+
+  @override
+  String get addStandardField => '添加内置字段';
+
+  @override
+  String get unnamedField => '未命名字段';
 }

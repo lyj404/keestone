@@ -12,6 +12,7 @@ import '../../../core/widgets/key_file_picker.dart';
 import '../../../core/widgets/password_text_field.dart';
 import '../../../core/widgets/button_label.dart';
 import '../../../core/widgets/toast.dart';
+import '../../../core/widgets/keyboard_aware_scaffold.dart';
 import '../../../l10n/app_localizations.dart';
 import '../providers/database_provider.dart';
 
@@ -66,7 +67,7 @@ class _CreateDatabaseScreenState extends ConsumerState<CreateDatabaseScreen> {
       );
     });
 
-    return Scaffold(
+    return KeyboardAwareScaffold(
       appBar: AppBar(title: Text(l10n.createDatabase)),
       body: SafeArea(
         child: Center(

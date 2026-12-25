@@ -22,6 +22,7 @@ import '../../../core/providers/expiration_reminder_provider.dart';
 import '../../../core/providers/biometric_provider.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../core/services/log_export_service.dart';
+import '../../../core/widgets/keyboard_aware_scaffold.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../about/screens/about_screen.dart';
 import '../../autofill/providers/autofill_provider.dart';
@@ -153,7 +154,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     // Desktop: category sidebar + detail panes. Mobile: single column.
     if (ClayLayout.isWide(context)) {
-      return Scaffold(
+      return KeyboardAwareScaffold(
         backgroundColor: Theme.of(context).brightness == Brightness.dark
             ? ClayColors.surfaceDark
             : ClayColors.surfaceLight,
@@ -233,7 +234,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ],
     ];
 
-    return Scaffold(
+    return KeyboardAwareScaffold(
       appBar: AppBar(title: Text(l10n.settings)),
       body: Center(
         child: ConstrainedBox(

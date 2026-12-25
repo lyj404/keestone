@@ -199,12 +199,10 @@ class _MobileEntryListBody extends ConsumerWidget {
         if (subGroups.isNotEmpty && index == 0) {
           final service = ref.read(databaseServiceProvider);
           // The recycle bin always sorts first among sibling groups.
-          final sortedGroups = [...subGroups]..sort((a, b) {
-            final aBin = service.isRecycleBinGroup(a) ? 0 : 1;
-            final bBin = service.isRecycleBinGroup(b) ? 0 : 1;
-            if (aBin != bBin) return aBin - bBin;
-            return 0;
-          });
+          final sortedGroups = [
+            ...subGroups.where(service.isRecycleBinGroup),
+            ...subGroups.where((group) => !service.isRecycleBinGroup(group)),
+          ];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -222,6 +220,19 @@ class _MobileEntryListBody extends ConsumerWidget {
                   onTap: () => onGroupTap(group),
                   onDeleteGroup: onDeleteGroup,
                   onRenameGroup: onRenameGroup,
+                  onReorder:
+                      currentGroup != null &&
+                          onRenameGroup != null &&
+                          !service.isRecycleBinGroup(group) &&
+                          subGroups
+                                  .where(
+                                    (sibling) =>
+                                        !service.isRecycleBinGroup(sibling),
+                                  )
+                                  .length >
+                              1
+                      ? () => _reorderSiblingGroups(context, ref, currentGroup!)
+                      : null,
                   onRestoreGroup: onRestoreGroup,
                   onPermanentDeleteGroup: onPermanentDeleteGroup,
                 ),
@@ -273,6 +284,7 @@ class _MobileGroupTile extends StatelessWidget {
   final KdbxGroup group;
   final bool isRecycleBin;
   final VoidCallback onTap;
+  final VoidCallback? onReorder;
   final ValueChanged<KdbxGroup>? onDeleteGroup;
   final ValueChanged<KdbxGroup>? onRenameGroup;
   final ValueChanged<KdbxGroup>? onRestoreGroup;
@@ -281,6 +293,7 @@ class _MobileGroupTile extends StatelessWidget {
   const _MobileGroupTile({
     required this.group,
     required this.onTap,
+    this.onReorder,
     this.isRecycleBin = false,
     this.onDeleteGroup,
     this.onRenameGroup,
@@ -296,6 +309,7 @@ class _MobileGroupTile extends StatelessWidget {
     final hasMenu =
         onDeleteGroup != null ||
         onRenameGroup != null ||
+        onReorder != null ||
         onRestoreGroup != null ||
         onPermanentDeleteGroup != null;
 
@@ -385,6 +399,16 @@ class _MobileGroupTile extends StatelessWidget {
       context: context,
       position: position,
       items: [
+        if (onReorder != null)
+          PopupMenuItem(
+            value: 'reorder',
+            child: ListTile(
+              leading: const Icon(Icons.drag_handle_rounded),
+              title: Text(l10n.reorderGroups),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
         if (onRenameGroup != null)
           PopupMenuItem(
             value: 'rename',
@@ -428,6 +452,7 @@ class _MobileGroupTile extends StatelessWidget {
       ],
     ).then((value) {
       if (!context.mounted) return;
+      if (value == 'reorder') onReorder?.call();
       if (value == 'rename') onRenameGroup?.call(group);
       if (value == 'delete') onDeleteGroup?.call(group);
       if (value == 'restore') onRestoreGroup?.call(group);

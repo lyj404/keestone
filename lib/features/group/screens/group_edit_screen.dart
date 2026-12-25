@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/button_label.dart';
+import '../../../core/widgets/keyboard_aware_scaffold.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../database/providers/database_provider.dart';
 import '../../explorer/providers/explorer_provider.dart';
@@ -30,7 +31,7 @@ class _GroupEditScreenState extends ConsumerState<GroupEditScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
 
-    return Scaffold(
+    return KeyboardAwareScaffold(
       appBar: AppBar(
         title: Text(l10n.newGroup),
         actions: [TextButton(onPressed: _save, child: ButtonLabel(l10n.save))],

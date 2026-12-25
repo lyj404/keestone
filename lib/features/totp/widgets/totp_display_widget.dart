@@ -8,6 +8,7 @@ import '../../../core/widgets/toast.dart';
 import '../../../l10n/app_localizations.dart';
 import '../data/totp_service.dart';
 import '../data/totp_ticker.dart';
+import 'totp_next_code.dart';
 
 class TotpDisplayWidget extends ConsumerStatefulWidget {
   final KdbxEntry entry;
@@ -21,6 +22,7 @@ class _TotpDisplayWidgetState extends ConsumerState<TotpDisplayWidget> {
   final _totpService = TotpService();
   TotpConfig? _config;
   String _code = '';
+  String _nextCode = '';
   int _remaining = 0;
   int? _window;
 
@@ -62,6 +64,7 @@ class _TotpDisplayWidgetState extends ConsumerState<TotpDisplayWidget> {
       if (mounted) {
         setState(() {
           _code = '';
+          _nextCode = '';
           _remaining = 0;
         });
       }
@@ -78,18 +81,22 @@ class _TotpDisplayWidgetState extends ConsumerState<TotpDisplayWidget> {
     final now = DateTime.now();
     final newRemaining = _totpService.remainingSeconds(config, at: now);
     final window = _totpService.timeWindow(config, now);
-    String newCode;
-    try {
-      newCode = force || window != _window
-          ? _totpService.generateCode(config, at: now)
-          : _code;
-    } catch (_) {
-      newCode = '';
+    var codes = (current: _code, next: _nextCode);
+    if (force || window != _window) {
+      try {
+        codes = _totpService.generateCodePair(config, at: now);
+      } catch (_) {
+        codes = (current: '', next: '');
+      }
     }
     _window = window;
-    if (mounted && (newCode != _code || newRemaining != _remaining)) {
+    if (mounted &&
+        (codes.current != _code ||
+            codes.next != _nextCode ||
+            newRemaining != _remaining)) {
       setState(() {
-        _code = newCode;
+        _code = codes.current;
+        _nextCode = codes.next;
         _remaining = newRemaining;
       });
     }
@@ -105,9 +112,7 @@ class _TotpDisplayWidgetState extends ConsumerState<TotpDisplayWidget> {
     final isLow = _remaining <= 5;
     final progress = _remaining / _config!.period;
 
-    final codeDisplay = _code.length == 6
-        ? '${_code.substring(0, 3)} ${_code.substring(3)}'
-        : _code;
+    final codeDisplay = formatTotpCode(_code);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -153,16 +158,25 @@ class _TotpDisplayWidgetState extends ConsumerState<TotpDisplayWidget> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  codeDisplay,
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: 'monospace',
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: isLow ? colorScheme.error : colorScheme.onSurface,
-                    letterSpacing: 4,
-                  ),
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      codeDisplay,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        fontFamily: 'monospace',
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: isLow
+                            ? colorScheme.error
+                            : colorScheme.onSurface,
+                        letterSpacing: 4,
+                      ),
+                    ),
+                    TotpNextCode(code: _nextCode),
+                  ],
                 ),
               ),
               SizedBox(

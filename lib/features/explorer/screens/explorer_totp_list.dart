@@ -1,11 +1,13 @@
 part of 'explorer_screen.dart';
 
 class _MobileTotpTab extends ConsumerStatefulWidget {
+  final FocusNode searchFocus;
   final ValueChanged<KdbxEntry> onEntryOpen;
   final TotpService totpService;
 
   const _MobileTotpTab({
     super.key,
+    required this.searchFocus,
     required this.onEntryOpen,
     required this.totpService,
   });
@@ -135,6 +137,7 @@ class _MobileTotpTabState extends ConsumerState<_MobileTotpTab> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: TextField(
               controller: _searchController,
+              focusNode: widget.searchFocus,
               autofocus: true,
               onChanged: (v) {
                 _debounce?.cancel();
@@ -221,6 +224,7 @@ class _TotpListTile extends StatefulWidget {
 class _TotpListTileState extends State<_TotpListTile> {
   TotpConfig? _config;
   String _code = '';
+  String _nextCode = '';
   int _remaining = 0;
   int? _window;
 
@@ -238,6 +242,7 @@ class _TotpListTileState extends State<_TotpListTile> {
       TotpTicker.instance.removeListener(_onTick);
       _config = null;
       _code = '';
+      _nextCode = '';
       _remaining = 0;
       _loadConfig();
     }
@@ -270,18 +275,22 @@ class _TotpListTileState extends State<_TotpListTile> {
     final service = widget.totpService;
     final newRemaining = service.remainingSeconds(config, at: now);
     final window = service.timeWindow(config, now);
-    String newCode;
-    try {
-      newCode = force || window != _window
-          ? service.generateCode(config, at: now)
-          : _code;
-    } catch (_) {
-      newCode = '';
+    var codes = (current: _code, next: _nextCode);
+    if (force || window != _window) {
+      try {
+        codes = service.generateCodePair(config, at: now);
+      } catch (_) {
+        codes = (current: '', next: '');
+      }
     }
     _window = window;
-    if (mounted && (newCode != _code || newRemaining != _remaining)) {
+    if (mounted &&
+        (codes.current != _code ||
+            codes.next != _nextCode ||
+            newRemaining != _remaining)) {
       setState(() {
-        _code = newCode;
+        _code = codes.current;
+        _nextCode = codes.next;
         _remaining = newRemaining;
       });
     }
@@ -296,9 +305,7 @@ class _TotpListTileState extends State<_TotpListTile> {
     final title = widget.entry.fields['Title']?.text ?? l10n.untitled;
     final isLow = _remaining <= 5;
     final progress = _config == null ? 0.0 : _remaining / _config!.period;
-    final codeDisplay = _code.length == 6
-        ? '${_code.substring(0, 3)} ${_code.substring(3)}'
-        : _code;
+    final codeDisplay = formatTotpCode(_code);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -356,19 +363,31 @@ class _TotpListTileState extends State<_TotpListTile> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    const SizedBox(width: 48),
-                    Text(
-                      codeDisplay,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        fontFamily: 'monospace',
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: isLow ? colorScheme.error : colorScheme.primary,
-                        letterSpacing: 2,
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            codeDisplay,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'monospace',
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: isLow
+                                  ? colorScheme.error
+                                  : colorScheme.primary,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                          TotpNextCode(code: _nextCode),
+                        ],
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     SizedBox(
                       width: 32,
                       height: 32,

@@ -661,5 +661,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "nextTotpCode": "Next code",
+  "copyNextTotp": "Copy next code",
+  "copiedNextTotp": "Copied next code",
+  "reorderGroups": "Reorder groups",
+  "reorderFields": "Reorder fields",
+  "manageTemplates": "Manage templates",
+  "newTemplate": "New template",
+  "editTemplate": "Edit template",
+  "deleteTemplate": "Delete template",
+  "deleteTemplateConfirm": "Delete this template?",
+  "templateName": "Template name",
+  "templateNameRequired": "Enter a template name",
+  "addStandardField": "Add standard field",
+  "unnamedField": "Unnamed field"
 }

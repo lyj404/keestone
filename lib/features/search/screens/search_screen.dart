@@ -10,6 +10,7 @@ import 'package:kpasslib/kpasslib.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/widgets/entry_list_tile.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/keyboard_aware_scaffold.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../database/data/database_service.dart';
 import '../../database/providers/database_provider.dart';
@@ -68,7 +69,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
 
-    return Scaffold(
+    return KeyboardAwareScaffold(
       appBar: AppBar(
         title: TextField(
           controller: _searchCtrl,
@@ -98,7 +99,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ? EmptyState(icon: Icons.search_off_rounded, message: l10n.noResults)
           : KeyboardListener(
               focusNode: _keyboardFocusNode,
-              autofocus: true,
+              autofocus: Theme.of(context).platform != TargetPlatform.android,
               onKeyEvent: (event) {
                 if (event is! KeyDownEvent) return;
                 if (event.logicalKey == LogicalKeyboardKey.arrowDown) {

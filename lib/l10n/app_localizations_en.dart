@@ -1952,4 +1952,46 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get browserIntegrationSaveFailed =>
       'Could not save browser integration settings. Try again.';
+
+  @override
+  String get nextTotpCode => 'Next code';
+
+  @override
+  String get copyNextTotp => 'Copy next code';
+
+  @override
+  String get copiedNextTotp => 'Copied next code';
+
+  @override
+  String get reorderGroups => 'Reorder groups';
+
+  @override
+  String get reorderFields => 'Reorder fields';
+
+  @override
+  String get manageTemplates => 'Manage templates';
+
+  @override
+  String get newTemplate => 'New template';
+
+  @override
+  String get editTemplate => 'Edit template';
+
+  @override
+  String get deleteTemplate => 'Delete template';
+
+  @override
+  String get deleteTemplateConfirm => 'Delete this template?';
+
+  @override
+  String get templateName => 'Template name';
+
+  @override
+  String get templateNameRequired => 'Enter a template name';
+
+  @override
+  String get addStandardField => 'Add standard field';
+
+  @override
+  String get unnamedField => 'Unnamed field';
 }

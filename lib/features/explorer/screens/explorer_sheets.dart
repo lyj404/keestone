@@ -58,12 +58,17 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     final template = await pickTemplate(context);
     if (!mounted || template == null) return;
     final next = template.id == 'login' ? null : template;
-    if (next != _template) {
+    if (next?.id != _template?.id || next?.customName != null) {
       setState(() {
-        for (final ctrl in _templateFieldCtrls.values) {
-          ctrl.dispose();
+        if (next?.id != _template?.id) {
+          final oldControllers = _templateFieldCtrls.values.toList();
+          _templateFieldCtrls.clear();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            for (final ctrl in oldControllers) {
+              ctrl.dispose();
+            }
+          });
         }
-        _templateFieldCtrls.clear();
         _template = next;
       });
     }
@@ -100,11 +105,105 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     );
   }
 
+  Map<String, Widget> _standardInputs(AppLocalizations l10n) => {
+    'Title': TextField(
+      key: const ValueKey('entry-title'),
+      controller: _titleCtrl,
+      focusNode: _titleFocusNode,
+      autofocus: true,
+      onChanged: (value) {
+        if (_showTitleError && value.trim().isNotEmpty) {
+          setState(() => _showTitleError = false);
+        }
+      },
+      decoration: InputDecoration(
+        labelText: l10n.title,
+        errorText: _showTitleError ? l10n.entryTitleRequired : null,
+        prefixIcon: const Icon(Icons.title_rounded),
+      ),
+    ),
+    'UserName': UsernameSuggestField(
+      controller: _usernameCtrl,
+      labelText: l10n.username,
+      decoration: InputDecoration(
+        labelText: l10n.username,
+        prefixIcon: const Icon(Icons.person_outline_rounded),
+      ),
+    ),
+    'URL': TextField(
+      controller: _urlCtrl,
+      decoration: InputDecoration(
+        labelText: l10n.url,
+        prefixIcon: const Icon(Icons.link_rounded),
+      ),
+    ),
+    'Password': TextField(
+      controller: _passwordCtrl,
+      obscureText: _obscure,
+      decoration: InputDecoration(
+        labelText: l10n.password,
+        prefixIcon: const Icon(Icons.lock_outline_rounded),
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(
+                _obscure
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                size: 18,
+              ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            ),
+            IconButton(
+              icon: const Icon(Icons.casino_outlined, size: 18),
+              tooltip: l10n.generatePassword,
+              onPressed: () async {
+                final password = await showPasswordGeneratorDialog(context);
+                if (password != null) {
+                  _passwordCtrl.text = password;
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+    'Notes': TextField(
+      controller: _notesCtrl,
+      maxLines: 3,
+      decoration: InputDecoration(
+        labelText: l10n.notes,
+        prefixIcon: const Icon(Icons.note_outlined),
+      ),
+    ),
+  };
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    // A template picker or editor above this sheet owns its own keyboard inset.
+    final bottom = (ModalRoute.isCurrentOf(context) ?? true)
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : 0.0;
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final standardInputs = _standardInputs(l10n);
+    final template = _template;
+    final isCustomTemplate = template?.customName != null;
+    final inputs = isCustomTemplate
+        ? [
+            for (final field in template!.fields)
+              standardInputs[field.key] ?? _templateFieldInput(field, l10n),
+          ]
+        : [
+            standardInputs['UserName']!,
+            standardInputs['URL']!,
+            for (final field in template?.fields ?? const <TemplateField>[])
+              if (!AppConstants.standardKeys.contains(field.key))
+                _templateFieldInput(field, l10n),
+            standardInputs['Password']!,
+            standardInputs['Notes']!,
+          ];
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
@@ -233,93 +332,24 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      TextField(
-                        key: const ValueKey('entry-title'),
-                        controller: _titleCtrl,
-                        focusNode: _titleFocusNode,
-                        autofocus: true,
-                        onChanged: (value) {
-                          if (_showTitleError && value.trim().isNotEmpty) {
-                            setState(() => _showTitleError = false);
-                          }
-                        },
-                        decoration: InputDecoration(
-                          labelText: l10n.title,
-                          errorText: _showTitleError
-                              ? l10n.entryTitleRequired
-                              : null,
-                          prefixIcon: const Icon(Icons.title_rounded),
-                        ),
-                      ),
+                      if (!isCustomTemplate) standardInputs['Title']!,
                     ],
                   ),
                   const SizedBox(height: 12),
-                  UsernameSuggestField(
-                    controller: _usernameCtrl,
-                    labelText: l10n.username,
-                    decoration: InputDecoration(
-                      labelText: l10n.username,
-                      prefixIcon: const Icon(Icons.person_outline_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _urlCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.url,
-                      prefixIcon: const Icon(Icons.link_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final field
-                      in _template?.fields ?? const <TemplateField>[])
-                    if (!AppConstants.standardKeys.contains(field.key)) ...[
-                      _templateFieldInput(field, l10n),
+                  if (isCustomTemplate)
+                    Column(
+                      children: [
+                        for (final input in inputs) ...[
+                          input,
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    )
+                  else
+                    for (final input in inputs) ...[
+                      input,
                       const SizedBox(height: 12),
                     ],
-                  TextField(
-                    controller: _passwordCtrl,
-                    obscureText: _obscure,
-                    decoration: InputDecoration(
-                      labelText: l10n.password,
-                      prefixIcon: const Icon(Icons.lock_outline_rounded),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility_off_rounded
-                                  : Icons.visibility_rounded,
-                              size: 18,
-                            ),
-                            onPressed: () =>
-                                setState(() => _obscure = !_obscure),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.casino_outlined, size: 18),
-                            tooltip: l10n.generatePassword,
-                            onPressed: () async {
-                              final password =
-                                  await showPasswordGeneratorDialog(context);
-                              if (password != null) {
-                                _passwordCtrl.text = password;
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _notesCtrl,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      labelText: l10n.notes,
-                      prefixIcon: const Icon(Icons.note_outlined),
-                    ),
-                  ),
                   const SizedBox(height: 8),
                   CustomFieldsEditor(fields: _customFields),
                   // Tags
@@ -494,11 +524,16 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     );
     entry.fields['URL'] = KdbxTextField.fromText(text: _urlCtrl.text);
     entry.fields['Notes'] = KdbxTextField.fromText(text: _notesCtrl.text);
+    final isCustomTemplate = _template?.customName != null;
+    if (isCustomTemplate) {
+      final templateKeys = templateFields.map((field) => field.key).toSet();
+      entry.fields.removeWhere((key, _) => !templateKeys.contains(key));
+    }
     // Template-only fields become custom fields on the entry.
     for (final field in templateFields) {
       if (AppConstants.standardKeys.contains(field.key)) continue;
       final value = _templateFieldCtrls[field.key]?.text ?? '';
-      if (value.isEmpty) continue;
+      if (value.isEmpty && !isCustomTemplate) continue;
       entry.fields[field.key] = KdbxTextField.fromText(
         text: value,
         protected: field.protected,
@@ -506,6 +541,9 @@ class _AddEntrySheetState extends ConsumerState<_AddEntrySheet> {
     }
     for (final field in _customFields) {
       entry.fields[field.name] = field.toKdbxField();
+    }
+    if (isCustomTemplate) {
+      setEntryFieldOrder(entry, templateFields.map((field) => field.key));
     }
     for (final attachment in _attachments.entries) {
       entry.binaries[attachment.key] = db.binaries.add(

@@ -14,6 +14,8 @@ import 'package:keestone/features/database/data/database_service.dart';
 import 'package:keestone/features/database/providers/database_provider.dart';
 import 'package:keestone/features/entry/widgets/custom_fields_editor.dart';
 import 'package:keestone/features/settings/providers/settings_provider.dart';
+import 'package:keestone/features/template/data/template_service.dart';
+import 'package:keestone/features/template/widgets/template_picker.dart';
 import 'package:keestone/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,6 +60,21 @@ class _AttachmentPicker extends FilePickerPlatform {
   }) => pick();
 }
 
+Future<void> _dragReorderHandle(
+  WidgetTester tester,
+  Finder handle,
+  double distance,
+) async {
+  final gesture = await tester.startGesture(tester.getCenter(handle));
+  await tester.pump();
+  for (var i = 0; i < 12; i++) {
+    await gesture.moveBy(Offset(0, distance / 12));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late Directory directory;
   late DatabaseService service;
@@ -76,6 +93,306 @@ void main() {
     service.onDirtyChanged = null;
     service.close();
     await directory.delete(recursive: true);
+  });
+
+  testWidgets('reorders sibling groups from the narrow explorer', (
+    tester,
+  ) async {
+    final root = service.db!.root;
+    final first = service.createGroup(root, 'First group');
+    final second = service.createGroup(root, 'Second group');
+    tester.view.physicalSize = const Size(390, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = ProviderContainer(
+      overrides: [
+        databaseServiceProvider.overrideWithValue(service),
+        databaseProvider.overrideWith(
+          (ref) => _OpenDatabaseNotifier(ref, service.db!),
+        ),
+        webDavConfigProvider.overrideWith((_) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider)..go('/explorer');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          theme: ThemeData(platform: TargetPlatform.android),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final firstLabel = find.text(first.name);
+    final secondLabel = find.text(second.name);
+    final originalOrder = root.groups.toList();
+    Future<void> dragSecondGroupUp() async {
+      await tester.longPress(firstLabel);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reorder groups'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      final secondTile = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(ListTile, second.name),
+      );
+      final handle = find.descendant(
+        of: secondTile,
+        matching: find.byType(ReorderableDragStartListener),
+      );
+      await _dragReorderHandle(tester, handle, -74);
+    }
+
+    await dragSecondGroupUp();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(root.groups, originalOrder);
+    await dragSecondGroupUp();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(root.groups.indexOf(second), lessThan(root.groups.indexOf(first)));
+    expect(
+      tester.getTopLeft(secondLabel).dy,
+      lessThan(tester.getTopLeft(firstLabel).dy),
+    );
+    final savedGroupNames = await tester.runAsync(() async {
+      final file = File(service.filePath!);
+      await file.writeAsBytes(await service.saveToBytes());
+      final reader = DatabaseService();
+      try {
+        await reader.openFile(file.path, 'test-password');
+        return reader.db!.root.groups.map((group) => group.name).toList();
+      } finally {
+        reader.close();
+      }
+    });
+    expect(savedGroupNames, root.groups.map((group) => group.name));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('configures a protected template and creates an ordered entry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = ProviderContainer(
+      overrides: [
+        databaseServiceProvider.overrideWithValue(service),
+        databaseProvider.overrideWith(
+          (ref) => _OpenDatabaseNotifier(ref, service.db!),
+        ),
+        webDavConfigProvider.overrideWith((_) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider)..go('/explorer');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add Entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose Template'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage templates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New template'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(Dialog);
+    final usernameRow = find
+        .ancestor(of: find.text('Username'), matching: find.byType(Row))
+        .first;
+    await tester.tap(
+      find.descendant(of: usernameRow, matching: find.byTooltip('Delete')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Template name'),
+      'Recovery',
+    );
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('Add Field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Field Name'),
+      'Recovery Key',
+    );
+    await tester.tap(find.byTooltip('Protect Field'));
+    final handles = find.byType(ReorderableDragStartListener);
+    await _dragReorderHandle(tester, handles.last, -300);
+
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Save')));
+    await tester.pumpAndSettle();
+    expect(
+      readCustomTemplates(service.db!).single.fields.first.key,
+      'Recovery Key',
+    );
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Recovery'));
+    await tester.pumpAndSettle();
+    final title = find.widgetWithText(TextField, 'Title');
+    final custom = find.widgetWithText(TextField, 'Recovery Key');
+    expect(tester.getTopLeft(custom).dy, lessThan(tester.getTopLeft(title).dy));
+    expect(tester.widget<TextField>(custom).obscureText, isTrue);
+    await tester.enterText(title, 'Example account');
+    await tester.enterText(custom, 'long recovery value');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final entry = service.db!.root.entries.single;
+    expect(entry.fields.keys.take(2), ['Recovery Key', 'Title']);
+    expect(entry.fields.containsKey('UserName'), isFalse);
+    unawaited(
+      router.push(
+        '/entry/detail?uuid=${Uri.encodeComponent(entry.uuid.string)}',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mask = find.text('********');
+    expect(tester.widget<Text>(mask).maxLines, 1);
+    expect(find.text('long recovery value'), findsNothing);
+
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reorder fields'));
+    await tester.pumpAndSettle();
+    final orderingDialog = find.byType(AlertDialog);
+    await _dragReorderHandle(
+      tester,
+      find.byType(ReorderableDragStartListener).first,
+      73,
+    );
+    final usernameTile = find.widgetWithText(ListTile, 'Username');
+    final usernameHandle = find.descendant(
+      of: usernameTile,
+      matching: find.byType(ReorderableDragStartListener),
+    );
+    final titleTile = find.widgetWithText(ListTile, 'Title');
+    await _dragReorderHandle(
+      tester,
+      usernameHandle,
+      tester.getCenter(titleTile).dy - tester.getCenter(usernameHandle).dy,
+    );
+    await tester.tap(
+      find.descendant(of: orderingDialog, matching: find.text('Save')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Field Name'),
+      'Recovery code',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(entry.fields.keys.take(3), ['UserName', 'Title', 'Recovery code']);
+    expect(entry.history.last.fields.keys.take(2), ['Recovery Key', 'Title']);
+    final reopened = await tester.runAsync(() async {
+      final file = File(service.filePath!);
+      await file.writeAsBytes(await service.saveToBytes());
+      final reader = DatabaseService();
+      try {
+        await reader.openFile(file.path, 'test-password');
+        final entry = reader.db!.root.entries.single;
+        return (readCustomTemplates(reader.db!), entry.fields);
+      } finally {
+        reader.close();
+      }
+    });
+    expect(reopened!.$1.single.customName, 'Recovery');
+    expect(reopened.$2.keys.take(3), ['UserName', 'Title', 'Recovery code']);
+    expect(reopened.$2['UserName']!.text, isEmpty);
+    expect(reopened.$2['Recovery code'], isA<ProtectedTextField>());
+    expect(reopened.$2['Recovery code']!.text, 'long recovery value');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('scrolls the template form above the landscape keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 850);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseServiceProvider.overrideWithValue(service),
+          databaseProvider.overrideWith(
+            (ref) => _OpenDatabaseNotifier(ref, service.db!),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => pickTemplate(context),
+                child: const Text('Open templates'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open templates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage templates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New template'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Template name'),
+      'Recovery',
+    );
+    final dialog = find.byType(Dialog);
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('Add Field')),
+    );
+    await tester.pumpAndSettle();
+    final fieldName = find.widgetWithText(TextFormField, 'Field Name');
+    await tester.tap(fieldName);
+
+    tester.view.physicalSize = const Size(800, 400);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final form = find
+        .descendant(of: dialog, matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(
+      fieldName.hitTestable(),
+      70,
+      scrollable: form,
+    );
+    await tester.enterText(fieldName, 'Recovery Key');
+
+    final save = find.descendant(of: dialog, matching: find.text('Save'));
+    await tester.scrollUntilVisible(save.hitTestable(), 70, scrollable: form);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(
+      readCustomTemplates(service.db!).single.fields.last.key,
+      'Recovery Key',
+    );
   });
 
   for (final (layout, width) in [('narrow', 390.0), ('wide', 1200.0)]) {
@@ -205,7 +522,11 @@ void main() {
         of: sheet,
         matching: find.text('Add Field'),
       );
-      await tester.scrollUntilVisible(addField, 160, scrollable: formScroll);
+      await tester.scrollUntilVisible(
+        addField.hitTestable(),
+        160,
+        scrollable: formScroll,
+      );
       await tester.tap(addField);
       await tester.pumpAndSettle();
 

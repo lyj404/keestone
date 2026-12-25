@@ -364,6 +364,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     return widget.embedded
         ? body
         : Scaffold(
+            resizeToAvoidBottomInset: false,
             appBar: AppBar(title: Text(l10n.about)),
             body: body,
           );

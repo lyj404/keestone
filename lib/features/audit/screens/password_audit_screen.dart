@@ -237,6 +237,7 @@ class _PasswordAuditScreenState extends ConsumerState<PasswordAuditScreen> {
         : _visibleFindings(report).toList();
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: Text(l10n.passwordHealth),
         actions: [

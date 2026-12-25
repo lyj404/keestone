@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:kpasslib/kpasslib.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../entry/data/entry_fields.dart';
 
 /// One field in a built-in template.
 class TemplateField {
@@ -18,25 +21,100 @@ class TemplateField {
   });
 }
 
-/// A built-in entry template (1Password-style category).
 class EntryTemplate {
   final String id;
   final KdbxIcon icon;
   final List<TemplateField> fields;
+  final String? customName;
 
-  const EntryTemplate({required this.id, required this.icon, required this.fields});
+  const EntryTemplate({
+    required this.id,
+    required this.icon,
+    required this.fields,
+    this.customName,
+  });
 }
 
 TemplateField _standard(String key, String Function(AppLocalizations) label) =>
     TemplateField(key: key, label: label);
 
+TemplateField configuredTemplateField(String key, {bool protected = false}) =>
+    TemplateField(
+      key: key,
+      label: (l10n) => entryFieldLabel(key, l10n),
+      protected: key == 'Password' || protected,
+    );
+
+const _customTemplatesKey = 'KeeStone.EntryTemplates.v1';
+
+List<EntryTemplate> readCustomTemplates(KdbxDatabase db) {
+  final data = db.meta.customData.map[_customTemplatesKey]?.value;
+  if (data == null) return [];
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(data);
+  } on FormatException {
+    return [];
+  }
+  if (decoded is! List) return [];
+  final result = <EntryTemplate>[];
+  final ids = <String>{};
+  for (final item in decoded) {
+    if (item
+        case {
+          'id': final String id,
+          'name': final String name,
+          'fields': final List fields,
+        }
+        when id.startsWith('custom:') && name.trim().isNotEmpty) {
+      final keys = <String>{};
+      final definitions = <TemplateField>[];
+      for (final field in fields) {
+        if (field
+            case {'key': final String key, 'protected': final bool protected}
+            when key.trim().isNotEmpty &&
+                isVisibleEntryField(key) &&
+                keys.add(key)) {
+          definitions.add(configuredTemplateField(key, protected: protected));
+        }
+      }
+      if (keys.contains('Title') &&
+          definitions.length == fields.length &&
+          ids.add(id)) {
+        result.add(
+          EntryTemplate(
+            id: id,
+            icon: KdbxIcon.key,
+            fields: definitions,
+            customName: name,
+          ),
+        );
+      }
+    }
+  }
+  return result;
+}
+
+void writeCustomTemplates(KdbxDatabase db, List<EntryTemplate> templates) {
+  db.meta.customData.map[_customTemplatesKey] = KdbxCustomItem(
+    value: jsonEncode([
+      for (final template in templates)
+        {
+          'id': template.id,
+          'name': template.customName,
+          'fields': [
+            for (final field in template.fields)
+              {'key': field.key, 'protected': field.protected},
+          ],
+        },
+    ]),
+    modification: KdbxTime(DateTime.now()),
+  );
+}
+
 /// Built-in templates shown in the new-entry flow, starting with the default.
 final builtInTemplates = <EntryTemplate>[
-  EntryTemplate(
-    id: 'login',
-    icon: KdbxIcon.key,
-    fields: [],
-  ),
+  EntryTemplate(id: 'login', icon: KdbxIcon.key, fields: []),
   EntryTemplate(
     id: 'bankAccount',
     icon: KdbxIcon.homebanking,
@@ -85,7 +163,11 @@ final builtInTemplates = <EntryTemplate>[
       TemplateField(key: 'Host', label: _lHost),
       TemplateField(key: 'Port', label: _lPort),
       TemplateField(key: 'AdminUsername', label: _lAdminUsername),
-      TemplateField(key: 'AdminPassword', label: _lAdminPassword, protected: true),
+      TemplateField(
+        key: 'AdminPassword',
+        label: _lAdminPassword,
+        protected: true,
+      ),
       _standard('Notes', _lNotes),
     ],
   ),
@@ -162,6 +244,8 @@ String _lVersion(AppLocalizations l) => l.tplVersion;
 String _lPurchaseDate(AppLocalizations l) => l.tplPurchaseDate;
 
 String templateDisplayName(EntryTemplate template, AppLocalizations l10n) {
+  final customName = template.customName;
+  if (customName != null) return customName;
   switch (template.id) {
     case 'login':
       return l10n.tplLogin;
@@ -179,29 +263,6 @@ String templateDisplayName(EntryTemplate template, AppLocalizations l10n) {
       return l10n.tplSoftwareLicense;
   }
   return template.id;
-}
-
-/// Shows the template picker and returns null if dismissed without a choice.
-Future<EntryTemplate?> pickTemplate(BuildContext context) {
-  final l10n = AppLocalizations.of(context)!;
-  return showModalBottomSheet<EntryTemplate>(
-    context: context,
-    useSafeArea: true,
-    builder: (sheetContext) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          for (final template in builtInTemplates)
-            ListTile(
-              leading: Icon(templateIcon(template.icon)),
-              title: Text(templateDisplayName(template, l10n)),
-              onTap: () => Navigator.pop(sheetContext, template),
-            ),
-        ],
-      ),
-    ),
-  );
 }
 
 IconData templateIcon(KdbxIcon icon) => switch (icon) {

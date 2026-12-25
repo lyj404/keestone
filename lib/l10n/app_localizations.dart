@@ -3651,6 +3651,90 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法保存浏览器集成设置，请重试。'**
   String get browserIntegrationSaveFailed;
+
+  /// No description provided for @nextTotpCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一个验证码'**
+  String get nextTotpCode;
+
+  /// No description provided for @copyNextTotp.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制下一个验证码'**
+  String get copyNextTotp;
+
+  /// No description provided for @copiedNextTotp.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制下一个验证码'**
+  String get copiedNextTotp;
+
+  /// No description provided for @reorderGroups.
+  ///
+  /// In zh, this message translates to:
+  /// **'调整分组顺序'**
+  String get reorderGroups;
+
+  /// No description provided for @reorderFields.
+  ///
+  /// In zh, this message translates to:
+  /// **'调整字段顺序'**
+  String get reorderFields;
+
+  /// No description provided for @manageTemplates.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理模板'**
+  String get manageTemplates;
+
+  /// No description provided for @newTemplate.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建模板'**
+  String get newTemplate;
+
+  /// No description provided for @editTemplate.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑模板'**
+  String get editTemplate;
+
+  /// No description provided for @deleteTemplate.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除模板'**
+  String get deleteTemplate;
+
+  /// No description provided for @deleteTemplateConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除此模板？'**
+  String get deleteTemplateConfirm;
+
+  /// No description provided for @templateName.
+  ///
+  /// In zh, this message translates to:
+  /// **'模板名称'**
+  String get templateName;
+
+  /// No description provided for @templateNameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入模板名称'**
+  String get templateNameRequired;
+
+  /// No description provided for @addStandardField.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加内置字段'**
+  String get addStandardField;
+
+  /// No description provided for @unnamedField.
+  ///
+  /// In zh, this message translates to:
+  /// **'未命名字段'**
+  String get unnamedField;
 }
 
 class _AppLocalizationsDelegate

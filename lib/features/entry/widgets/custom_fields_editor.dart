@@ -54,8 +54,16 @@ class CustomFieldsEditor extends StatefulWidget {
   /// The enclosing form owns this list and disposes the remaining drafts.
   final List<CustomFieldDraft> fields;
   final VoidCallback? onChanged;
+  final Map<String, Widget> standardFields;
+  final List<Object> fieldOrder;
 
-  const CustomFieldsEditor({super.key, required this.fields, this.onChanged});
+  const CustomFieldsEditor({
+    super.key,
+    required this.fields,
+    this.onChanged,
+    this.standardFields = const {},
+    this.fieldOrder = const [],
+  });
 
   @override
   State<CustomFieldsEditor> createState() => _CustomFieldsEditorState();
@@ -66,21 +74,24 @@ class _CustomFieldsEditorState extends State<CustomFieldsEditor> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final fields = widget.fields;
+    final rows = <Object, Widget>{
+      ...widget.standardFields,
+      for (final field in widget.fields)
+        field: _buildCustomFieldRow(field, colorScheme, l10n),
+    };
+    final order = {...widget.fieldOrder.where(rows.containsKey), ...rows.keys};
     return Column(
       children: [
-        for (int i = 0; i < fields.length; i++) ...[
-          if (i > 0)
-            Divider(
-              height: 1,
-              color: colorScheme.outlineVariant.withValues(alpha: 0.15),
-            ),
-          _buildCustomFieldRow(fields[i], colorScheme, l10n),
-        ],
-        if (fields.isNotEmpty)
-          Divider(
-            height: 1,
-            color: colorScheme.outlineVariant.withValues(alpha: 0.15),
+        for (final field in order)
+          Column(
+            key: ValueKey(field),
+            children: [
+              rows[field]!,
+              Divider(
+                height: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.15),
+              ),
+            ],
           ),
         Align(
           alignment: Alignment.centerRight,
